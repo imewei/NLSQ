@@ -279,7 +279,7 @@ def test_fallback_band_is_centred_on_the_plotted_curve_for_unsorted_x(app_state,
     np.testing.assert_allclose((plot._conf_lower + plot._conf_upper) / 2, plot._fit_y)
 
 
-@pytest.mark.parametrize("columns", ["", "[x, y]", "3", "text"])
+@pytest.mark.parametrize("columns", ["[x, y]", "3", "text"])
 def test_non_mapping_yaml_columns_leave_state_untouched(
     app_state, qtbot, tmp_path, monkeypatch, columns
 ):
@@ -302,6 +302,40 @@ def test_non_mapping_yaml_columns_leave_state_untouched(
     apply_before = page._apply_btn.isEnabled()
     page.load_yaml_config(cfg)
     assert shown and "mapping" in shown[-1]
+    np.testing.assert_array_equal(page._raw_data, before)
+    assert page._apply_btn.isEnabled() == apply_before
+
+
+@pytest.mark.parametrize("columns", ["", "''", "~"])
+def test_blank_yaml_columns_warn_and_leave_state_untouched(
+    app_state, qtbot, tmp_path, monkeypatch, columns
+):
+    from PySide6.QtWidgets import QMessageBox
+
+    from nlsq.gui_qt.pages.data_loading import DataLoadingPage
+
+    warned: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        QMessageBox, "warning", staticmethod(lambda _p, t, m: warned.append((t, m)))
+    )
+    errors: list[str] = []
+    monkeypatch.setattr(
+        DataLoadingPage, "_show_error", lambda self, t, m: errors.append(m)
+    )
+    (tmp_path / "d.csv").write_text("x,y\n0,1\n1,3\n")
+    cfg = tmp_path / "w.yaml"
+    cfg.write_text(f"data:\n  input_file: d.csv\n  columns: {columns}\n")
+    page = _page(app_state, qtbot)
+    page._clipboard_text.setPlainText("7,8\n9,10\n")
+    page._on_parse_clipboard()
+    before = page._raw_data.copy()
+    apply_before = page._apply_btn.isEnabled()
+    warned.clear()
+    page.load_yaml_config(cfg)
+    assert not errors
+    [(title, message)] = warned
+    assert title == "Blank data.columns"
+    assert "w.yaml" in message and "mapping" in message and "delete" in message
     np.testing.assert_array_equal(page._raw_data, before)
     assert page._apply_btn.isEnabled() == apply_before
 

@@ -12,8 +12,9 @@ from typing import TYPE_CHECKING, Any
 import jax
 import jax.numpy as jnp
 import numpy as np
-from scipy.sparse import coo_matrix, csr_matrix
+from scipy.sparse import coo_matrix, csr_matrix, issparse
 
+from nlsq.config import require_x64, to_float64
 from nlsq.constants import FINITE_DIFF_REL_STEP
 from nlsq.core._option_checks import has_complex
 from nlsq.utils.logging import get_logger
@@ -78,6 +79,14 @@ def _reject_complex(what: str, arr: Any) -> None:
     """Raise for complex data: the sparse paths use real transposes (real-only rule)."""
     if has_complex(arr):  # also an object array boxing a complex scalar
         raise ValueError(f"complex {what} is not supported (real-valued fits only)")
+
+
+def _real_to_float64(a: Any) -> Any:
+    """``a`` (sparse or array-like) with real, integer or boolean entries in float64."""
+    if not issparse(a):
+        return to_float64(np.asarray(a), integers=True)
+    # copy=False: these run on every matrix-vector product
+    return a.astype(np.float64, copy=False) if a.dtype.kind in "biuf" else a
 
 
 def _check_threshold(threshold: float) -> float:
@@ -172,6 +181,9 @@ class SparseJacobianComputer:
             sampled points (for example a model that uses closure-captured
             data instead of ``xdata``).
         """
+        require_x64()
+        x0 = to_float64(x0)
+        xdata_sample = to_float64(xdata_sample)
         _reject_complex("x0", x0)
         # Integer p0 would make `.at[i].add(1e-8 * ...)` truncate to a zero step.
         x0 = np.asarray(x0, dtype=np.float64)
@@ -315,6 +327,10 @@ class SparseJacobianComputer:
             (mixed scalars and sequences, or coordinate arrays of unequal
             length).
         """
+        require_x64()
+        x = to_float64(x)
+        xdata = to_float64(xdata)
+        ydata = to_float64(ydata)
         chunk_size = _check_positive_int("chunk_size", chunk_size)
         _reject_complex("x", x)
         xdata = _normalize_xdata(xdata)
@@ -537,7 +553,7 @@ class SparseJacobianComputer:
         result : np.ndarray
             J @ v
         """
-        return J_sparse @ v
+        return _real_to_float64(J_sparse) @ _real_to_float64(v)
 
     def sparse_normal_equations(
         self,
@@ -565,10 +581,11 @@ class SparseJacobianComputer:
 
         _reject_complex("Jacobian", J_sparse)
         _reject_complex("residual", f)
+        J_sparse, f = _real_to_float64(J_sparse), _real_to_float64(f)
 
         def matvec(v):
             """Compute (J^T @ J) @ v without forming J^T @ J."""
-            Jv = J_sparse @ v
+            Jv = J_sparse @ _real_to_float64(v)
             return J_sparse.T @ Jv
 
         rhs = -J_sparse.T @ f
@@ -720,6 +737,10 @@ class SparseOptimizer:
         result : dict
             Optimization result
         """
+        require_x64()
+        x0 = to_float64(x0)
+        xdata = to_float64(xdata)
+        ydata = to_float64(ydata)
         n_data = len(ydata)
         n_params = len(x0)
 
@@ -852,6 +873,9 @@ def detect_jacobian_sparsity(
         ``[0, 1)``, or ``xdata_sample`` is empty; also any ``ValueError`` raised
         by ``SparseJacobianComputer.detect_sparsity_pattern``.
     """
+    require_x64()
+    x0 = to_float64(x0)
+    xdata_sample = to_float64(xdata_sample)
     # Get number of data points, handling multi-dimensional xdata
     xdata_sample = _normalize_xdata(xdata_sample)
     xdata_arr = np.asarray(xdata_sample)
@@ -966,6 +990,9 @@ def detect_sparsity_at_p0(
     >>> print(f"Sparsity: {sparsity_ratio:.1%}, Is sparse: {is_sparse}")
     Sparsity: 50.0%, Is sparse: False
     """
+    require_x64()
+    p0 = to_float64(p0)
+    xdata = to_float64(xdata)
     sample_size = _check_positive_int("sample_size", sample_size)
     _check_threshold(threshold)
 

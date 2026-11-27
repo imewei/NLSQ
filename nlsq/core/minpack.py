@@ -80,6 +80,7 @@ from jax.scipy.linalg import svd as jax_svd
 
 from nlsq.caching.memory_manager import get_memory_manager
 from nlsq.caching.unified_cache import UnifiedCache, get_global_cache
+from nlsq.config import require_x64
 from nlsq.constants import DEFAULT_FTOL, DEFAULT_XTOL
 from nlsq.core import device_policy
 from nlsq.core._option_checks import (
@@ -380,6 +381,7 @@ def fit(  # noqa: C901
     curve_fit_large : Specialized API for large datasets
     MemoryBudgetSelector : Memory-based automatic strategy selection
     """
+    require_x64()
     # Import workflow module components
     from nlsq.core.workflow import MemoryBudgetSelector
 
@@ -3653,6 +3655,7 @@ def curve_fit(
     ...     fallback=True
     ... )
     """
+    require_x64()
     # Normalize positional args to keyword args immediately. Downstream code
     # (stability auto-fixes) mutates kwargs["p0"] and previously sliced the
     # raw `args` tuple to drop the old p0 -- but that silently reindexed any
@@ -5541,6 +5544,7 @@ class CurveFit:
         >>> plt.legend()
         >>> plt.show()
         """
+        require_x64()
         absolute_sigma = coerce_absolute_sigma(absolute_sigma)
 
         # Check for hybrid_streaming method early and delegate

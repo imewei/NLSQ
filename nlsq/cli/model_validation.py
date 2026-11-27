@@ -47,6 +47,7 @@ import logging
 import os
 import sys
 import threading
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from logging.handlers import RotatingFileHandler
@@ -796,6 +797,15 @@ class ModelValidationResult:
     signature: str | None = None
 
 
+_LITERAL_VIOLATION = (
+    "typing.Literal is not allowed in custom model files "
+    "(use a plain type such as str or int)"
+)
+_TYPING_MODULES = frozenset({"typing", "typing_extensions"})
+# constructs that decide where `_uses_literal` looks, possibly imported renamed
+_TYPE_CONSTRUCTS = frozenset({"Annotated", "TypeAlias", "TypeAliasType", "TypeVar"})
+
+
 class DangerousPatternVisitor(ast.NodeVisitor):
     """AST visitor that detects dangerous patterns in Python code."""
 
@@ -808,9 +818,142 @@ class DangerousPatternVisitor(ast.NodeVisitor):
         self._aliases: dict[str, str] = {}
         # (kind, locals, globals) of the enclosing function/class scopes
         self._scopes: list[tuple[str, set[str], set[str]]] = []
+        # `from typing import *` seen: a bare `Literal` is then typing's
+        self._typing_star = False
+        # collected from the whole file first (see visit_Module)
+        self._typing_aliases: dict[str, str] = {}  # names bound to typing modules
+        self._literal_names: set[str] = set()  # names imported as `Literal`
+        self._local_literal = False  # the file defines its own `Literal`
+        self._renamed: dict[str, str] = {}  # `from typing import TypeVar as TV`
+
+    def visit_Module(self, node: ast.Module) -> Any:
+        """Record ``Literal`` bindings first: a function body may use a later one."""
+        bindings: list[tuple[ast.AST, ast.AST | None]] = []
+        for sub in ast.walk(node):
+            if isinstance(sub, ast.Import):
+                for alias in sub.names:
+                    if alias.name in _TYPING_MODULES:
+                        name = alias.asname or alias.name
+                        self._typing_aliases[name] = alias.name
+            elif isinstance(sub, ast.ImportFrom):
+                for alias in sub.names:
+                    if alias.name == "Literal":
+                        self._literal_names.add(alias.asname or alias.name)
+                    elif alias.name == "*" and sub.module in _TYPING_MODULES:
+                        self._typing_star = True
+                    elif alias.name in _TYPE_CONSTRUCTS and alias.asname:
+                        self._renamed[alias.asname] = alias.name
+            elif isinstance(sub, (ast.ClassDef, ast.FunctionDef)):
+                self._local_literal |= sub.name == "Literal"
+            elif isinstance(sub, ast.Assign):
+                bindings += [(target, sub.value) for target in sub.targets]
+            elif isinstance(sub, (ast.AnnAssign, ast.NamedExpr)):
+                bindings.append((sub.target, sub.value))
+            elif isinstance(sub, ast.TypeAlias):
+                bindings.append((sub.name, None))
+        rebound: list[tuple[str, str]] = []
+        for target, value in bindings:
+            if isinstance(target, ast.Name):
+                self._local_literal |= target.id == "Literal"
+                if isinstance(value, ast.Name):
+                    rebound.append((target.id, value.id))
+        # `t = typing; u = t` hands the module on
+        while found := {
+            name: self._typing_aliases[source]
+            for name, source in rebound
+            if source in self._typing_aliases and name not in self._typing_aliases
+        }:
+            self._typing_aliases.update(found)
+        self.generic_visit(node)
+
+    def _flag_literal(self) -> None:
+        if _LITERAL_VIOLATION not in self.violations:
+            self.violations.append(_LITERAL_VIOLATION)
+
+    def _is_typing_literal(self, node: ast.AST) -> bool:
+        """True for a name or attribute chain that refers to ``typing.Literal``."""
+        parts: list[str] = []
+        while isinstance(node, ast.Attribute):
+            parts.append(node.attr)
+            node = node.value
+        if not isinstance(node, ast.Name):
+            return False
+        if not parts and (
+            node.id in self._literal_names
+            or (self._typing_star and node.id == "Literal")
+        ):
+            return True
+        head = self._aliases.get(node.id) or self._typing_aliases.get(node.id, node.id)
+        path = [*head.split("."), *reversed(parts)]
+        return path[-1] == "Literal" and not _TYPING_MODULES.isdisjoint(path[:-1])
+
+    def _construct_name(self, node: ast.expr) -> str:
+        """Last part of a (possibly quoted) dotted name, import renames undone."""
+        if isinstance(node, ast.Attribute):
+            return node.attr
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            name = node.value.split(".")[-1]
+        elif isinstance(node, ast.Name):
+            name = node.id
+        else:
+            return ""
+        return self._renamed.get(name, name)
+
+    def _type_nodes(self, node: ast.AST) -> Iterator[ast.AST]:
+        """Walk a type expression, leaving out the metadata of ``Annotated``."""
+        yield node
+        children: Iterable[ast.AST] = ast.iter_child_nodes(node)
+        if (
+            isinstance(node, ast.Subscript)
+            and self._construct_name(node.value) == "Annotated"
+            and isinstance(node.slice, ast.Tuple)
+            and node.slice.elts
+        ):
+            children = (node.value, node.slice.elts[0])
+        for child in children:
+            yield from self._type_nodes(child)
+
+    def _uses_literal(self, annotation: ast.expr) -> bool:
+        """True if ``annotation``, quoted parts included, mentions ``Literal``."""
+        for sub in self._type_nodes(annotation):
+            if self._is_typing_literal(sub):
+                return True
+            # a `Literal` the file never defines means typing's; quoted and
+            # postponed annotations load without evaluating it
+            if (
+                isinstance(sub, ast.Name)
+                and sub.id == "Literal"
+                and not self._local_literal
+            ):
+                return True
+            if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
+                try:
+                    quoted = ast.parse(sub.value.strip(), mode="eval")
+                except SyntaxError:
+                    continue
+                if self._uses_literal(quoted.body):
+                    return True
+        return False
+
+    def _check_lazy_type(self, *values: ast.expr | None) -> None:
+        """Flag ``Literal`` in a lazily evaluated type (alias value, TypeVar bound)."""
+        if any(v is not None and self._uses_literal(v) for v in values):
+            self._flag_literal()
+
+    def visit_TypeAlias(self, node: ast.TypeAlias) -> Any:
+        """Check the value of a ``type X = ...`` statement."""
+        self._check_lazy_type(node.value)
+        self.generic_visit(node)
+
+    def visit_TypeVar(self, node: ast.TypeVar) -> Any:
+        """Check the bound and default of a type parameter."""
+        self._check_lazy_type(node.bound, getattr(node, "default_value", None))
+        self.generic_visit(node)
 
     def visit_Name(self, node: ast.Name) -> Any:
         """Check for dangerous name references."""
+        if self._is_typing_literal(node):
+            self._flag_literal()
         if node.id in DANGEROUS_PATTERNS and not self._shadowed(node.id):
             self.violations.append(f"Dangerous name reference: {node.id}")
         if node.id == "open" and id(node) not in self._callees:
@@ -826,6 +969,9 @@ class DangerousPatternVisitor(ast.NodeVisitor):
     def _check_annotation(self, annotation: ast.expr | None) -> None:
         """Reject string constants in annotations (they are eval()'d on demand)."""
         if annotation is None:
+            return
+        if self._uses_literal(annotation):
+            self._flag_literal()  # rejects the file; its values are not type strings
             return
         for sub in ast.walk(annotation):
             if (
@@ -922,11 +1068,23 @@ class DangerousPatternVisitor(ast.NodeVisitor):
     def visit_AnnAssign(self, node: ast.AnnAssign) -> Any:
         """Check variable annotations."""
         self._check_annotation(node.annotation)
+        if self._construct_name(node.annotation) == "TypeAlias":
+            self._check_lazy_type(node.value)
         self.generic_visit(node)
 
     def visit_Call(self, node: ast.Call) -> Any:
         """Check for dangerous function calls."""
         self._callees.add(id(node.func))
+        # the call spellings of a lazy type: bound, constraints or alias value
+        if self._construct_name(node.func) in ("TypeVar", "TypeAliasType"):
+            self._check_lazy_type(
+                *node.args[1:],
+                *(
+                    k.value
+                    for k in node.keywords
+                    if k.arg in ("bound", "default", "value")
+                ),
+            )
         if any(k.arg == "eval_str" for k in node.keywords):
             self.violations.append("Dangerous keyword argument: eval_str")
         # numpy.load(..., allow_pickle=...) executes pickle payloads
@@ -1096,6 +1254,8 @@ class DangerousPatternVisitor(ast.NodeVisitor):
         visit_Call only catches .attr() calls; this catches .attr access as a
         value (e.g. x.__subclasses__ stored in a variable, then called via [0]()).
         """
+        if self._is_typing_literal(node):
+            self._flag_literal()
         if node.attr in DANGEROUS_PATTERNS:
             self.violations.append(f"Dangerous attribute access: .{node.attr}")
         else:
@@ -1264,6 +1424,11 @@ class DangerousPatternVisitor(ast.NodeVisitor):
                 f"Dangerous import: from {node.module} import ...",
             )
         for alias in node.names:
+            # `Literal` re-exported by any module is still typing.Literal
+            if alias.name == "Literal":
+                self._flag_literal()
+            elif alias.name == "*" and module_root in _TYPING_MODULES:
+                self._typing_star = True
             if module_root == "nlsq" and not node.level:
                 if alias.name == "*" or not _nlsq_import_ok(
                     f"{node.module}.{alias.name}"

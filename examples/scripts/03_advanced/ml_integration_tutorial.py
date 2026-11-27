@@ -896,7 +896,7 @@ plt.close()
 #     return model.apply(params, x)
 #
 # # 3. Use appropriate precision
-# # NLSQ uses float64 by default (good for physics)
+# # NLSQ always uses float64 (it cannot be switched off)
 # # ML often uses float32 (faster, sufficient for NNs)
 #
 # # 4. Validate physics constraints

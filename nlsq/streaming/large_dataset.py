@@ -29,7 +29,7 @@ import psutil
 
 # Initialize JAX configuration through central config
 from nlsq.caching._closure_serial import closure_serial
-from nlsq.config import JAXConfig
+from nlsq.config import JAXConfig, require_x64, to_float64
 from nlsq.core._option_checks import check_sigma_values
 from nlsq.core.covariance import _NLSQ_DIR
 
@@ -1690,7 +1690,9 @@ class LargeDatasetFitter:
             # Call model function with test data
             try:
                 # the per-chunk fits hand the model JAX arrays
-                output_test = f(jnp.asarray(_scipy_x(x_test)), *p0_test)
+                output_test = f(
+                    to_float64(jnp.asarray(_scipy_x(x_test))), *to_float64(p0_test)
+                )
             except Exception as e:
                 raise ValueError(
                     f"Model function failed on test data: {type(e).__name__}: {e}\n"
@@ -1945,6 +1947,7 @@ class LargeDatasetFitter:
         ``compute_covariance=False`` returns ``pcov=None``; a multi-chunk fit still
         computes the per-chunk covariances that weight the combination.
         """
+        require_x64()
         return self._fit_implementation(
             f,
             xdata,
@@ -2017,6 +2020,7 @@ class LargeDatasetFitter:
         ``compute_covariance=False`` returns ``pcov=None``; a multi-chunk fit still
         computes the per-chunk covariances that weight the combination.
         """
+        require_x64()
         return self._fit_implementation(
             f,
             xdata,

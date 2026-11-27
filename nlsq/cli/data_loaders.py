@@ -343,6 +343,17 @@ class DataLoader:
         # Detect or get format
         file_format = self.detect_format(file_path, config)
 
+        # a `columns:` heading with nothing under it parses as None; rejected for
+        # every format, like the desktop import, and before anything reads it
+        blank = config.get("columns", {})
+        if blank is None or (isinstance(blank, str) and not blank.strip()):
+            raise DataLoadError(
+                "data.columns is blank, so no data was loaded",
+                file_path=file_path,
+                suggestion="List the columns under it as a mapping (for example x: 0 "
+                "and y: 1), or delete the 'columns:' line to use the default columns.",
+            )
+
         # Determine if this is 2D surface data
         is_2d = self.is_2d_data(config, file_format)
 

@@ -283,7 +283,7 @@ def test_malformed_transform_is_rejected(transform):
         _weighted_slope(transform)
 
 
-# --- r2-C01: float16 / bfloat16 residuals are widened before scaling ----------
+# --- r2-C01: float16 / bfloat16 residuals are widened to float64 ----------
 
 
 def _narrow_rho(z):
@@ -301,15 +301,15 @@ def test_narrow_float_robust_loss_is_widened(name, dtype):
     mask = jnp.array([True, True, False, True])
     for options in ({}, {"cost_only": True}, {"cost_only": True, "data_mask": mask}):
         got = loss(f, 255.3, **options)
-        assert got.dtype == jnp.float32
+        assert got.dtype == jnp.float64
         np.testing.assert_array_equal(
-            got, loss(f.astype(jnp.float32), 255.3, **options)
+            got, loss(f.astype(jnp.float64), 255.3, **options)
         )
 
     # 256**2 and the sum of 70000 rho values both exceed the float16 maximum
     many = jnp.full(70000, 256.0, dtype=dtype)
     cost = loss(many, 256.0, cost_only=True)
-    expected = loss(many.astype(jnp.float32), 256.0, cost_only=True)
+    expected = loss(many.astype(jnp.float64), 256.0, cost_only=True)
     assert np.isfinite(cost)
     np.testing.assert_allclose(cost, expected, rtol=1e-6)
 

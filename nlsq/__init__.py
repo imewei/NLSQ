@@ -139,6 +139,7 @@ from nlsq.callbacks import (
 
 _dbg("callbacks imported")
 
+from nlsq.config import require_x64
 from nlsq.core import functions
 from nlsq.core.least_squares import LeastSquares
 from nlsq.core.minpack import CurveFit, curve_fit
@@ -532,6 +533,7 @@ def fit(
     curve_fit_large : Specialized API for large datasets
     MemoryBudgetSelector : Memory-based optimizer selection
     """
+    require_x64()
     if method == "exact_streaming":  # not in MethodLiteral, but reachable untyped
         raise ValueError(
             "method='exact_streaming' is available only through curve_fit_large(); "
@@ -1236,6 +1238,7 @@ def curve_fit_large(
     >>> result = fitter.fit(model_func, xdata, ydata, p0=[1, 2])
     >>> # Chunk failures now appear in myapp's logs
     """
+    require_x64()
     # Reject removed sampling parameters
     removed_params = {"enable_sampling", "sampling_threshold", "max_sampled_size"}
     for param in removed_params:

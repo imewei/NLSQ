@@ -26,6 +26,7 @@ from typing import Any, Literal, Protocol
 import numpy as np
 from numpy.typing import ArrayLike
 
+from nlsq.config import to_float64
 from nlsq.result.optimize_warning import OptimizeWarning
 
 __all__ = [
@@ -370,7 +371,9 @@ def normalize_p0_bounds(
     from nlsq.core.least_squares import prepare_bounds
     from nlsq.core.problem import _initialize_feasible
 
-    p0_arr = default_p0(f) if p0 is None else np.atleast_1d(p0)
+    p0_arr = (
+        default_p0(f) if p0 is None else to_float64(np.atleast_1d(p0), integers=True)
+    )
     lb, ub = prepare_bounds(bounds, len(p0_arr))
     if p0 is None and lb.shape == ub.shape == p0_arr.shape:
         # curve_fit(p0=None) starts inside the box; ones can sit on or outside it

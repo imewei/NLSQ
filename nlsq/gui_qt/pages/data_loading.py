@@ -823,6 +823,19 @@ class DataLoadingPage(QWidget):
                 # validate the whole mapping before anything is staged, so a bad
                 # one leaves the page exactly as it was
                 extra_columns = data_config.get("columns", {})
+                # a `columns:` heading with nothing under it parses as None
+                if extra_columns is None or (
+                    isinstance(extra_columns, str) and not extra_columns.strip()
+                ):
+                    QMessageBox.warning(
+                        self,
+                        "Blank data.columns",
+                        f"data.columns is blank in {config_path.name}, so nothing "
+                        "was loaded.\n\nList the columns under it as a mapping, "
+                        "for example:\n\ncolumns:\n  x: 0\n  y: 1\n\nor delete "
+                        "the 'columns:' line to use the default columns.",
+                    )
+                    return
                 if not isinstance(extra_columns, dict):
                     raise ValueError(
                         f"data.columns must be a mapping, got {extra_columns!r}"

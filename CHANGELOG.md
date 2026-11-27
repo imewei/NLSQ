@@ -19,6 +19,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   finite covariance now return all-`inf`, for example two almost equal exponential rates. The rank-deficient path now
   needs several host copies of the Jacobian.
 
+- **64-bit precision is mandatory** (breaking): `NLSQ_DISABLE_X64` is ignored with a warning, and `enable_x64(False)`
+  and `precision_context(use_x64=False)` raise `ValueError`; `precision_context` no longer restores a 32-bit state on
+  exit. If other code turns `jax_enable_x64` off, the fitting, streaming, global optimization, sparse Jacobian,
+  diagnostics and stability entry points switch it back on with a `UserWarning` (JAX arrays created while it was off
+  are float32); result evaluation, parameter normalization, loss closures, the bound transforms, the sampling helpers,
+  the public loss methods and the built-in models do the same. Inside a `with jax.enable_x64(False):` block, which
+  overrides the global flag, they raise `RuntimeError` instead. Narrower float data (`float16`, `bfloat16`, `float32`)
+  is widened to float64 before NLSQ evaluates a model, loss, diagnostic or stability helper, so those helpers return
+  float64; the built-in models also widen their parameters. The built-in models, the public loss methods,
+  `compute_svd_with_fallback` and the `SparseJacobianComputer` product helpers also compute integer and boolean input
+  in float64 (JAX evaluated `exp` of an int32 grid in float32, the Cauchy and arctan derivatives could change sign,
+  and `sigmoid` raised `TypeError`). `solve_with_cholesky_fallback` solves integer and boolean systems (it raised),
+  and the built-in `estimate_p0` methods, `estimate_initial_parameters`, `ConvergenceMonitor`,
+  `OptimizationDiagnostics`, `GradientMonitor` costs and `normalize_p0_bounds` work in float64 too (`bfloat16` data
+  included; float32 cost histories overflowed and reported false stagnation, and unsigned integer costs wrapped
+  around). The stability guard's rank, eigenvalue-clamp and zero-spread tolerances still follow the precision the
+  input arrived in, because widening adds no information. Not converted: `args`/`kwargs` passed to a model; a model
+  that casts to float32 itself stays that precise.
+- **Custom model files** (breaking): `typing.Literal` is rejected with a message that names it: imports, import
+  aliases, attribute access, quoted and postponed annotations, type aliases (`type`, `TypeAlias`, `TypeAliasType`),
+  type-variable bounds and constraints, `typing_extensions`, and a typing module rebound by plain assignment
+  (`t = typing`). A class or name called `Literal` that the file defines itself, and the word in `Annotated` metadata,
+  are allowed. Non-string forms such as `Literal[1, 2]` loaded before; string forms were rejected as a "dangerous
+  string annotation". `trusted: true` still skips validation.
+- **Blank `data.columns`** (breaking for the command line): the desktop YAML import shows a warning that names the
+  file and the fix, and loads nothing (it reported "data.columns must be a mapping, got None"). `nlsq fit` and
+  `nlsq batch` now reject it with the same explanation, for every input format, whether it is empty or only
+  whitespace; they used the default columns without saying so (a whitespace-only value crashed on ASCII and CSV).
 - **Utilities, caching, results** (review 2026-11-26): `fit(workflow="hpc")` honours
   `sampler`, `center_on_p0` and `scale_factor`; `prediction_interval()` returns `inf`
   rather than `NaN` for `sigma=inf` rows of an exact fit; 0-dimensional `xdata` raises
@@ -36,7 +64,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   table; `merge_configs(fields=...)` copies default values; autosave keeps integer values of float settings and rejects
   empty arrays; the residual standard deviation is accurate for large offsets and tiny spreads.
 - **Core solver weighting and losses** (review 2026-11-26): integer and `float16` `f_scale` no longer overflow the
-  robust-loss objective, and the robust-loss kernels compute `float16`/`bfloat16` residuals in float32; a masked fit
+  robust-loss objective; a masked fit
   with a covariance factor equals dropping the excluded observations and factors only the retained rows; `transform`
   accepts array-likes and rejects bad shapes; complex `x0`, `x_scale`, bounds, `f_scale`, transforms and sparse-helper
   parameters raise instead of losing the imaginary part; `LeastSquares.least_squares` accepts plain lists for
@@ -87,7 +115,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ydata`, instead of silently broadcasting it; tournament selection ignores `sigma=inf` rows (even where `y` or the
   model is non-finite) and skips batches made only of them; CMA-ES checkpoints record the JAX PRNG implementation so a
   resume under another default continues the same random stream (older checkpoints load as before);
-  `ParameterNormalizer` gives a zero `p0` a positive scale with x64 disabled; `analyze_bounds_quality` no longer wraps
+  `ParameterNormalizer` gives a zero `p0` a positive scale; `analyze_bounds_quality` no longer wraps
   integer bounds; an explicit `method="cmaes"` that falls back to multi-start now warns; CMA-ES accepts a constant model
   returning shape `(1,)`; CMA-ES data chunking rejects a batch-dependent model that returns a single value (it was
   fitted block by block); the missing-evosax message no longer names a nonexistent `nlsq[global]` extra; a BIPOP
@@ -99,7 +127,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   selection; the `TournamentSelector` checkpoint examples open files in binary mode; CMA-ES moves a `p0` inwards only
   when it lies on or beyond a bound, so a valid start near one end of wide bounds is no longer replaced by a point 1%
   inside.
-- **Stability** (review 2026-11-26): `regularize_hessian` keeps float32/float64 input dtype and returns a
+- **Stability** (review 2026-11-26): `regularize_hessian` returns a
   Cholesky-factorable matrix for large-norm indefinite or singular input; `check_and_fix_jacobian` accepts NumPy and
   integer arrays; `apply_automatic_fixes` rescales data containing NaN/Inf and keeps infinite `p0` entries;
   `check_problem_stability` computes data ranges and the 1-D condition number from finite entries.

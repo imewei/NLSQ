@@ -27,6 +27,85 @@ def _env_flag(name: str) -> bool:
     return os.getenv(name, "").strip().lower() in {"1", "true", "yes", "on"}
 
 
+_X64_REQUIRED = "NLSQ requires 64-bit precision; it cannot be disabled."
+_X64_BLOCKED = (
+    "NLSQ requires 64-bit precision, but an active jax.enable_x64(False) context "
+    "keeps it off; run NLSQ outside that context."
+)
+
+
+def _switch_x64_on() -> None:
+    """Set the JAX flag; raise if a local override still keeps it off."""
+    from jax import config
+
+    config.update("jax_enable_x64", True)
+    if not config.jax_enable_x64:
+        raise RuntimeError(_X64_BLOCKED)
+
+
+def require_x64() -> None:
+    """Switch JAX 64-bit precision back on if something switched it off.
+
+    NLSQ's computing entry points call this, so a ``jax.config.update`` made
+    after ``import nlsq`` cannot make a fit run in float32.
+
+    Warns
+    -----
+    UserWarning
+        If ``jax_enable_x64`` was off.
+    """
+    from jax import config
+
+    if not config.jax_enable_x64:
+        _switch_x64_on()
+        warnings.warn(
+            "jax_enable_x64 was switched off; NLSQ requires 64-bit precision and "
+            "switched it back on. JAX arrays created while it was off are float32.",
+            UserWarning,
+            stacklevel=3,
+        )
+
+
+def to_float64(tree, *, integers: bool = False):
+    """Widen the float16 and float32 arrays in ``tree`` to float64.
+
+    Parameters
+    ----------
+    tree : Any
+        An array, a container of arrays (tuple, list, dict) or any other object.
+    integers : bool, optional
+        Also convert integer and boolean values, for arithmetic NLSQ owns: JAX
+        would compute ``exp`` or a division of int32 input in float32. Leave it
+        False for data handed to user code, which may index with it.
+
+    Returns
+    -------
+    Any
+        The same structure. Other values, complex ones included, and by default
+        integer and boolean ones, are returned unchanged.
+    """
+    import jax
+    import jax.numpy as jnp
+
+    require_x64()  # without the flag, astype(float64) silently stays float32
+
+    def widen(leaf):
+        dtype = getattr(leaf, "dtype", None)
+        if dtype is None:
+            return float(leaf) if integers and isinstance(leaf, int) else leaf
+        if dtype == np.float64:
+            return leaf
+        try:
+            narrow = jnp.issubdtype(dtype, jnp.floating) or (
+                integers and (jnp.issubdtype(dtype, jnp.integer) or dtype == np.bool_)
+            )
+        except TypeError:  # extension dtypes (pandas)
+            return leaf
+        return leaf.astype(np.float64) if narrow else leaf
+
+    return jax.tree_util.tree_map(widen, tree)
+
+
 def _is_positive_count(value) -> bool:
     """True for a finite integral non-bool real ``>= 1`` (``3``, ``np.int64(3)``, ``3.0``).
 
@@ -227,12 +306,6 @@ class JAXConfig:
 
     _instance: JAXConfig | None = None
     _lock: threading.RLock = threading.RLock()
-    # Dedicated lock for precision_context's enter/yield/exit span, kept
-    # separate from `_lock` (singleton construction, memory config, etc.)
-    # so a long-running precision_context body on one thread doesn't block
-    # unrelated JAXConfig operations on another thread.
-    _precision_lock: threading.RLock = threading.RLock()
-    _x64_enabled: bool = False
     _initialized: bool = False
     _memory_config: MemoryConfig | None = None
     _large_dataset_config: LargeDatasetConfig | None = None
@@ -263,10 +336,14 @@ class JAXConfig:
         if _env_flag("NLSQ_FORCE_CPU") or os.getenv("JAX_PLATFORM_NAME") == "cpu":
             config.update("jax_platform_name", "cpu")
 
-        # Enable 64-bit precision by default for NLSQ
-        if not self._x64_enabled and not _env_flag("NLSQ_DISABLE_X64"):
-            config.update("jax_enable_x64", True)
-            self._x64_enabled = True
+        # NLSQ requires 64-bit precision
+        if _env_flag("NLSQ_DISABLE_X64"):
+            warnings.warn(
+                "NLSQ_DISABLE_X64 is ignored: NLSQ requires 64-bit precision.",
+                UserWarning,
+                stacklevel=2,
+            )
+        config.update("jax_enable_x64", True)
 
         # Configure persistent compilation cache (eliminates 2-10s cold start)
         self._configure_persistent_cache(config)
@@ -495,25 +572,23 @@ class JAXConfig:
 
     @classmethod
     def enable_x64(cls, enable: bool = True):
-        """Enable or disable 64-bit precision.
+        """Enable 64-bit precision, which NLSQ requires.
 
         Parameters
         ----------
         enable : bool, optional
-            If True, enable 64-bit precision. If False, use 32-bit.
-            Default is True.
+            Must be True (the default).
+
+        Raises
+        ------
+        ValueError
+            If ``enable`` is False: 64-bit precision cannot be disabled.
         """
-        from jax import config
 
-        instance = cls()
-
-        with cls._lock:
-            # Compare against the live JAX flag: anything else (user code,
-            # another library, JAX_ENABLE_X64) may have changed it since we
-            # last cached it, which would turn this call into a silent no-op.
-            if bool(config.jax_enable_x64) != enable:
-                config.update("jax_enable_x64", enable)
-            instance._x64_enabled = enable
+        if not enable:
+            raise ValueError(_X64_REQUIRED)
+        cls()
+        _switch_x64_on()
 
     @classmethod
     def is_x64_enabled(cls) -> bool:
@@ -522,63 +597,42 @@ class JAXConfig:
         Returns
         -------
         bool
-            True if 64-bit precision is enabled, False otherwise.
+            False only if code outside NLSQ switched ``jax_enable_x64`` off; the
+            next NLSQ fit switches it back on.
         """
         from jax import config
 
-        instance = cls()
-        instance._x64_enabled = bool(config.jax_enable_x64)
-        return instance._x64_enabled
+        cls()
+        return bool(config.jax_enable_x64)
 
     @classmethod
     @contextmanager
-    def precision_context(cls, use_x64: bool):
-        """Context manager for temporarily changing precision.
+    def precision_context(cls, use_x64: bool = True):
+        """Run a block in 64-bit precision, which NLSQ requires.
 
         Parameters
         ----------
-        use_x64 : bool
-            If True, use 64-bit precision within context.
-            If False, use 32-bit precision.
+        use_x64 : bool, optional
+            Must be True (the default).
 
         Yields
         ------
         None
-            Control returns to the body of the ``with`` block; the previous
-            setting is restored on exit.
+            Control returns to the body of the ``with`` block. Precision stays
+            64-bit on exit.
 
-        Notes
-        -----
-        ``jax_enable_x64`` is one process-wide flag, so contexts must nest
-        strictly (last entered, first exited). Threads are serialized by a lock;
-        asyncio tasks of one thread are not: do not keep a ``precision_context``
-        open across an ``await`` while another task of the same thread enters its
-        own, or the exits restore the wrong precision.
+        Raises
+        ------
+        ValueError
+            If ``use_x64`` is False: 64-bit precision cannot be disabled.
 
         Examples
         --------
-        >>> with JAXConfig.precision_context(use_x64=False):
-        ...     # Code here runs with 32-bit precision
+        >>> with JAXConfig.precision_context():
         ...     result = some_computation()
-        >>> # Back to previous precision setting
         """
-        instance = cls()
-
-        # Hold _precision_lock for the whole enter/yield/exit span, not just
-        # each enable_x64() call individually. jax_enable_x64 is one
-        # process-wide flag; without this, two overlapping precision_context
-        # calls on different threads can each snapshot the other's transient
-        # state and restore the wrong value on exit. This uses a dedicated
-        # lock (not the general `_lock`) so a long-running body here doesn't
-        # block unrelated JAXConfig operations (singleton construction,
-        # memory config) on other threads.
-        with cls._precision_lock:
-            original_state = cls.is_x64_enabled()
-            try:
-                cls.enable_x64(use_x64)
-                yield
-            finally:
-                cls.enable_x64(original_state)
+        cls.enable_x64(use_x64)
+        yield
 
     # Memory configuration methods
     #
@@ -773,13 +827,17 @@ _config = JAXConfig()
 
 # Convenience functions
 def enable_x64(enable: bool = True):
-    """Enable or disable 64-bit precision.
+    """Enable 64-bit precision, which NLSQ requires.
 
     Parameters
     ----------
     enable : bool, optional
-        If True, enable 64-bit precision. If False, use 32-bit.
-        Default is True.
+        Must be True (the default).
+
+    Raises
+    ------
+    ValueError
+        If ``enable`` is False: 64-bit precision cannot be disabled.
     """
     JAXConfig.enable_x64(enable)
 
@@ -795,28 +853,30 @@ def is_x64_enabled() -> bool:
     return JAXConfig.is_x64_enabled()
 
 
-def precision_context(use_x64: bool):
-    """Context manager for temporarily changing precision.
+def precision_context(use_x64: bool = True):
+    """Run a block in 64-bit precision, which NLSQ requires.
 
     Parameters
     ----------
-    use_x64 : bool
-        If True, use 64-bit precision within context.
-        If False, use 32-bit precision.
+    use_x64 : bool, optional
+        Must be True (the default).
 
     Returns
     -------
     context manager
         Context manager from :meth:`JAXConfig.precision_context`; it yields
-        ``None`` and restores the previous precision on exit.
+        ``None``.
+
+    Raises
+    ------
+    ValueError
+        On entering the block, if ``use_x64`` is False.
 
     Examples
     --------
     >>> from nlsq.config import precision_context
-    >>> with precision_context(use_x64=False):
-    ...     # Code here runs with 32-bit precision
+    >>> with precision_context():
     ...     result = some_computation()
-    >>> # Back to previous precision setting
     """
     return JAXConfig.precision_context(use_x64)
 

@@ -27,7 +27,7 @@ import jax.numpy as jnp
 import numpy as np
 from scipy.optimize import lsq_linear
 
-from nlsq.config import JAXConfig
+from nlsq.config import JAXConfig, require_x64
 from nlsq.core._option_checks import (
     coerce_absolute_sigma,
     is_integral_count,
@@ -1122,6 +1122,7 @@ def exact_lm_fit(  # noqa: C901 - ported LM loop kept intact from the prototype
     TypeError
         If ``p0`` is complex.
     """
+    require_x64()
     if not 0 < LAM0 <= LAMBDA_MAX:
         raise ValueError(f"LAM0 must satisfy 0 < LAM0 <= {LAMBDA_MAX:g}")
     ftol, xtol, gtol = _check_tolerances(ftol, xtol, gtol)

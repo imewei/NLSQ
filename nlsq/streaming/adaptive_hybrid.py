@@ -35,6 +35,7 @@ import numpy as np
 import optax  # type: ignore[import-not-found]
 
 from nlsq.callbacks import StopOptimization, call_user_callback
+from nlsq.config import require_x64
 from nlsq.core._option_checks import coerce_absolute_sigma
 from nlsq.core.covariance import pcov_from_normal, warn_not_estimated
 from nlsq.global_optimization.config import GlobalOptimizationConfig
@@ -4599,6 +4600,7 @@ class AdaptiveHybridStreamingOptimizer:
         The result dictionary is compatible with scipy.optimize.curve_fit
         and can be used interchangeably.
         """
+        require_x64()
         # The config is a mutable dataclass; re-run its validation so a field
         # changed after construction cannot bypass the constructor checks.
         self.config.__post_init__()

@@ -20,6 +20,8 @@ import jax.numpy as jnp
 import numpy as np
 from jax.scipy.linalg import svd as jax_svd
 
+from nlsq.config import require_x64, to_float64
+
 
 def _runtime_error_types() -> tuple[type[BaseException], ...]:
     """JAX/XLA runtime-error classes available on the installed jax/jaxlib."""
@@ -121,6 +123,8 @@ def compute_svd_with_fallback(
         ``J_h`` itself contains non-finite values. Any other exception from the
         first attempt is re-raised unchanged.
     """
+    require_x64()
+    J_h = to_float64(J_h, integers=True)
 
     def _finite_or_raise(U, s, V, tier: str):
         # A backend can "succeed" (no exception) while still returning

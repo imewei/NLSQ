@@ -27,8 +27,10 @@ Environment Variables
      - Force the JAX CPU backend
      - unset
    * - ``NLSQ_DISABLE_X64``
-     - Skip enabling 64-bit precision in JAX
-     - unset (x64 enabled)
+     - Ignored, with a warning. 64-bit precision is mandatory: ``enable_x64(False)``
+       raises, and the computing entry points switch ``jax_enable_x64`` back on
+       if other code turned it off
+     - ignored (x64 always on)
    * - ``NLSQ_DISABLE_PERSISTENT_CACHE``
      - Disable the JAX compilation cache
      - unset (cache enabled)

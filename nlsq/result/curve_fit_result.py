@@ -6,6 +6,7 @@ from typing import Any, cast
 
 import numpy as np
 
+from nlsq.config import require_x64, to_float64
 from nlsq.result.optimize_result import OptimizeResult
 from nlsq.result.optimize_warning import OptimizeWarning
 
@@ -29,7 +30,8 @@ def _rel_diff(d1, d2) -> float:
 
 def call_model(model, x, params):
     """``model(x, *params)`` outside the fitter, with ``x`` as the fitter passes it
-    if the model needs it."""
+    if the model needs it.  Narrow float predictors are widened to float64."""
+    x = to_float64(x)
     try:
         return model(x, *params)
     except AttributeError:
@@ -1021,6 +1023,7 @@ class CurveFitResult(OptimizeResult):
         >>> pi = result.prediction_interval()  # Use fitted x values
         >>> pi_new = result.prediction_interval(x_new)  # Use new x values
         """
+        require_x64()
         if not hasattr(self, "model"):
             raise AttributeError(
                 "Cannot compute prediction interval: model not available",
@@ -1190,6 +1193,7 @@ class CurveFitResult(OptimizeResult):
         representing the uncertainty in the model curve itself due to parameter
         uncertainties.
         """
+        require_x64()
         if not hasattr(self, "model"):
             raise AttributeError("Cannot compute confidence band: model not available")
         if not hasattr(self, "pcov") or self.pcov is None:
@@ -1266,6 +1270,7 @@ class CurveFitResult(OptimizeResult):
         >>> result.plot()
         >>> plt.show()
         """
+        require_x64()
         try:
             import matplotlib.pyplot as plt
         except ImportError:

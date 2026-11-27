@@ -15,6 +15,7 @@ _jax_config = JAXConfig()
 
 import jax.numpy as jnp
 
+from nlsq.config import require_x64
 from nlsq.stability.guard import NumericalStabilityGuard
 from nlsq.utils.bounds_sampling import sample_in_bounds
 from nlsq.utils.diagnostics import OptimizationDiagnostics
@@ -103,6 +104,7 @@ class OptimizationRecovery:
         result : dict
             Recovered optimization result or error info
         """
+        require_x64()
         self.recovery_history.append(
             {
                 "failure_type": failure_type,

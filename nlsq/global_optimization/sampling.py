@@ -47,6 +47,8 @@ from collections.abc import Callable
 import jax
 import jax.numpy as jnp
 
+from nlsq.config import require_x64, to_float64
+
 __all__ = [
     "center_samples_around_p0",
     "get_sampler",
@@ -175,6 +177,7 @@ def latin_hypercube_sample(
     >>> for i, s in enumerate(sorted_dim0):
     ...     assert i / 10 <= s < (i + 1) / 10
     """
+    require_x64()
     if n_samples <= 0:
         raise ValueError(f"n_samples must be positive, got {n_samples}")
     if n_dims <= 0:
@@ -254,6 +257,7 @@ def sobol_sample(
     >>> samples.shape
     (16, 4)
     """
+    require_x64()
     if n_samples <= 0:
         raise ValueError(f"n_samples must be positive, got {n_samples}")
     if n_dims <= 0:
@@ -339,6 +343,7 @@ def halton_sample(
     >>> samples.shape
     (20, 5)
     """
+    require_x64()
     if n_samples <= 0:
         raise ValueError(f"n_samples must be positive, got {n_samples}")
     if n_dims <= 0:
@@ -432,8 +437,10 @@ def scale_samples_to_bounds(
     >>> # First sample: [0, 0] in [0,1] -> [0, 0] in scaled space
     >>> # Second sample: [1, 0] in [0,1] -> [10, -10] in scaled space
     """
-    lb = jnp.asarray(lb)
-    ub = jnp.asarray(ub)
+    require_x64()
+    samples = to_float64(samples)
+    lb = to_float64(jnp.asarray(lb))
+    ub = to_float64(jnp.asarray(ub))
     # Only concrete inputs can be checked; under jit/vmap the core stays pure jnp.
     concrete = not isinstance(lb, jax.core.Tracer) and not isinstance(
         ub, jax.core.Tracer
@@ -506,9 +513,11 @@ def center_samples_around_p0(
     >>> # Region = [2.5, 7.5]
     >>> # Sample at 0.5 maps to center (5.0)
     """
-    p0 = jnp.asarray(p0)
-    lb = jnp.asarray(lb)
-    ub = jnp.asarray(ub)
+    require_x64()
+    samples = to_float64(samples)
+    p0 = to_float64(jnp.asarray(p0))
+    lb = to_float64(jnp.asarray(lb))
+    ub = to_float64(jnp.asarray(ub))
 
     # Clamp p0 into [lb, ub] first -- an out-of-bounds p0 (e.g. a bad user
     # guess) would otherwise shift the centered region so far that

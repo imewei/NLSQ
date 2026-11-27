@@ -12,7 +12,7 @@ from typing import Any
 
 import numpy as np
 
-from nlsq.config import JAXConfig
+from nlsq.config import JAXConfig, to_float64
 
 _jax_config = JAXConfig()
 
@@ -84,6 +84,11 @@ class ConvergenceMonitor:
         step_size : float, optional
             Step size taken
         """
+        # all arithmetic on these is ours: a float32 cost history overflows its
+        # own mean, and unsigned differences wrap around
+        cost, params, gradient, step_size = to_float64(
+            (cost, params, gradient, step_size), integers=True
+        )
         self.cost_history.append(cost)
         self.param_history.append(np.atleast_1d(params).copy())
 
@@ -455,6 +460,9 @@ class OptimizationDiagnostics:
             When given they replace the per-call estimates (one function
             evaluation per recorded iteration, one Jacobian per matrix passed).
         """
+        cost, x, gradient, step_size = to_float64(
+            (cost, x, gradient, step_size), integers=True
+        )
         current_time = time.time()
         elapsed = current_time - self.start_time if self.start_time else 0
 
@@ -491,6 +499,7 @@ class OptimizationDiagnostics:
             # Only compute condition number if verbosity > 0
             if self.verbosity > 0:
                 try:
+                    jacobian = to_float64(jacobian, integers=True)  # only if used
                     if self.verbosity >= 2:
                         # Full SVD condition number (expensive: O(mn²))
                         svd_vals = np.linalg.svdvals(jacobian)

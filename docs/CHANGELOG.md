@@ -1,6 +1,11 @@
 # Documentation Changelog
 
 ## Unreleased
+- 64-bit precision is mandatory: `reference/configuration` says `NLSQ_DISABLE_X64` is ignored. The custom-model
+  template warns that `typing.Literal` is rejected. Examples (script and notebook): the momentum-SGD parameters in
+  `custom_algorithms_advanced` are float64, `troubleshooting_guide` no longer suggests float32 for memory errors, and
+  `ml_integration_tutorial` says NLSQ always uses float64. Dropped a stale line number in
+  `batch_fitting_optimistix`.
 
 ## v0.8.1 (2026-11-21)
 - Docstring-only: seven numpydoc section reorders (`intersect_trust_region_jax`, `precision_context`, `merge_bounds`,

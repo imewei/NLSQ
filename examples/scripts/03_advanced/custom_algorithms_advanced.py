@@ -368,7 +368,7 @@ def gradient_descent_momentum(
     history : dict
         Optimization history (params, loss, grad_norm)
     """
-    params = jnp.array(p0, dtype=jnp.float32)
+    params = jnp.array(p0, dtype=jnp.float64)
     velocity = jnp.zeros_like(params)
 
     history = {"params": [], "loss": [], "grad_norm": []}

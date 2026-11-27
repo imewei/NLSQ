@@ -21,6 +21,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax.scipy.linalg import cholesky, solve_triangular
 
+from nlsq.config import require_x64, to_float64
 from nlsq.global_optimization.bounds_transform import (
     compute_default_popsize,
     transform_from_bounds,
@@ -725,6 +726,11 @@ class CMAESOptimizer:
           ``checkpoint_interval`` as a partial mitigation (periodic saves
           still apply even when the preemption signal itself is missed).
         """
+        require_x64()
+        xdata = to_float64(xdata)
+        ydata = to_float64(ydata)
+        p0 = to_float64(p0)
+        sigma = to_float64(sigma)
         # Validate bounds
         if bounds is None:
             raise ValueError(

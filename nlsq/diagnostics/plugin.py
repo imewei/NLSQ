@@ -55,6 +55,7 @@ from typing import Any, ClassVar, Protocol, runtime_checkable
 
 import numpy as np
 
+from nlsq.config import require_x64, to_float64
 from nlsq.diagnostics.types import (
     IssueCategory,
     IssueSeverity,
@@ -396,6 +397,10 @@ def run_plugins(
     ...     else:
     ...         print(f"{name}: FAILED - {result.error_message}")
     """
+    require_x64()
+    jacobian = to_float64(jacobian)
+    parameters = to_float64(parameters)
+    residuals = to_float64(residuals)
     results: dict[str, PluginResult] = {}
 
     # Plugins get read-only views: an in-place edit raises (and is isolated below)

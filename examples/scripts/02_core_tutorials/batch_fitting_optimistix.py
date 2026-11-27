@@ -42,7 +42,7 @@ import jax.numpy as jnp
 import numpy as np
 import optimistix as optx
 
-# NLSQ turns on float64 as a side effect of being imported (nlsq/config.py:183).
+# NLSQ turns on float64 as a side effect of being imported (nlsq/config.py).
 # This script never imports nlsq, so without this line JAX would silently run
 # in float32 and every conclusion above would flip -- see section 3.
 jax.config.update("jax_enable_x64", True)

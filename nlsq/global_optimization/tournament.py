@@ -62,6 +62,7 @@ from typing import Any
 import jax.numpy as jnp
 import numpy as np
 
+from nlsq.config import require_x64, to_float64
 from nlsq.global_optimization.config import GlobalOptimizationConfig
 from nlsq.utils.logging import get_logger
 
@@ -159,7 +160,8 @@ class TournamentSelector:
         ValueError
             If ``candidates`` is empty.
         """
-        self.candidates = np.asarray(candidates)
+        # the model is handed these values
+        self.candidates = to_float64(np.asarray(candidates), integers=True)
         self.config = config
         self.logger = get_logger("tournament")
 
@@ -243,6 +245,7 @@ class TournamentSelector:
         If the iterator runs out of batches before completing all rounds,
         the tournament will return the best candidates found so far.
         """
+        require_x64()
         self.logger.info(
             f"Starting tournament with {self.n_candidates} candidates, "
             f"{self.config.elimination_rounds} rounds, "
@@ -480,8 +483,8 @@ class TournamentSelector:
             Loss values for each candidate (inf for eliminated or failed).
         """
         *sigma_opt, model = rest
-        sigma_jax = jnp.asarray(sigma_opt[0]) if sigma_opt else None
-        x_jax = jnp.asarray(x_batch)
+        sigma_jax = to_float64(jnp.asarray(sigma_opt[0])) if sigma_opt else None
+        x_jax = to_float64(jnp.asarray(x_batch))
         # float64 so integer inputs cannot wrap around when squared
         y_jax = jnp.asarray(y_batch, dtype=jnp.float64)
         # As curve_fit: scalar or one sigma per observation. A column or a

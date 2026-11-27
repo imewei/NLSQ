@@ -71,6 +71,7 @@ from nlsq.global_optimization.config import GlobalOptimizationConfig
 # Type-only import to avoid circular dependency
 if TYPE_CHECKING:
     from nlsq.core.minpack import CurveFit
+from nlsq.config import require_x64, to_float64
 from nlsq.global_optimization.sampling import (
     _PRIMES,
     center_samples_around_p0,
@@ -663,6 +664,9 @@ class MultiStartOrchestrator:
             Parallel diagnostics with keys ``parallel``, ``n_workers``,
             ``wall_time_sec``.
         """
+        require_x64()
+        xdata = to_float64(xdata)
+        ydata = to_float64(ydata)
         if len(starting_points) == 0:
             return [], {"parallel": False, "n_workers": 0, "wall_time_sec": 0.0}
 
@@ -917,6 +921,7 @@ class MultiStartOrchestrator:
         >>> print(f"Best params: {result.popt}")
         >>> print(f"Multi-start diagnostics: {result.multistart_diagnostics}")
         """
+        require_x64()
         xdata = np.asarray(xdata)
         ydata = np.asarray(ydata)
         from nlsq.core.minpack import _bounds_as_tuple

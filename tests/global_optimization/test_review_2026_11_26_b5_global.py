@@ -8,7 +8,6 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from nlsq.config import precision_context
 from nlsq.global_optimization import (
     CMAESConfig,
     CMAESOptimizer,
@@ -76,14 +75,12 @@ def test_c02_partly_weighted_batch_counts_only_weighted_rows():
     np.testing.assert_allclose(selector.cumulative_losses, [9.0, 4.0])
 
 
-def test_c03_zero_p0_gets_positive_scale_without_x64():
-    with precision_context(use_x64=False), warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)  # float64 -> float32 notice
-        for bounds in (None, ([-1.0, 0.0], [np.inf, np.inf])):
-            normalizer = ParameterNormalizer(np.array([0.0, 1.0]), bounds)
-            normalized = normalizer.normalize(np.array([0.0, 1.0]))
-            assert bool(jnp.all(normalizer.scales > 0))
-            assert bool(jnp.all(jnp.isfinite(normalized)))
+def test_c03_zero_p0_gets_positive_scale():
+    for bounds in (None, ([-1.0, 0.0], [np.inf, np.inf])):
+        normalizer = ParameterNormalizer(np.array([0.0, 1.0]), bounds)
+        normalized = normalizer.normalize(np.array([0.0, 1.0]))
+        assert bool(jnp.all(normalizer.scales > 0))
+        assert bool(jnp.all(jnp.isfinite(normalized)))
 
 
 def _checkpoint(tmp_path, key, **extra):

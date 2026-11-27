@@ -217,8 +217,8 @@ class TestGuardDtype:
 
     def test_safe_exp_float32_does_not_overflow(self):
         out = self.g.safe_exp(jnp.array([100.0], dtype=jnp.float32))
-        assert out.dtype == jnp.float32
-        assert bool(jnp.all(jnp.isfinite(out)))
+        assert out.dtype == jnp.float64
+        np.testing.assert_allclose(out, np.exp(100.0), rtol=1e-12)
 
     def test_safe_exp_float64_unchanged(self):
         out = self.g.safe_exp(jnp.array([1000.0, -1000.0]))

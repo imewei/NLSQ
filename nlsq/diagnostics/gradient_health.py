@@ -49,6 +49,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from nlsq.callbacks import call_user_callback
+from nlsq.config import require_x64, to_float64
 from nlsq.diagnostics.recommendations import get_recommendation
 from nlsq.diagnostics.types import (
     DiagnosticsConfig,
@@ -240,6 +241,8 @@ class GradientMonitor:
 
         Variance is computed as M2 / (n - 1) when needed.
         """
+        require_x64()
+        gradient, cost = to_float64((gradient, cost), integers=True)
         gradient = np.asarray(gradient)
         if gradient.dtype.kind in "iub" or (
             gradient.dtype.kind == "f" and gradient.dtype.itemsize < 8

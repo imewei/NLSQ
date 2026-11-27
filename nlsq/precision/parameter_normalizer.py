@@ -19,6 +19,8 @@ from collections.abc import Callable
 
 import jax.numpy as jnp
 
+from nlsq.config import require_x64, to_float64
+
 __all__ = ["NormalizedModelWrapper", "ParameterNormalizer"]
 
 
@@ -140,6 +142,7 @@ class ParameterNormalizer:
             upper bound, or if ``strategy`` is not one of ``'bounds'``,
             ``'p0'``, ``'none'`` or ``'auto'``.
         """
+        require_x64()
         self.zero_p0_scales = zero_p0_scales
         self.p0 = jnp.atleast_1d(jnp.asarray(p0, dtype=jnp.float64))
         if self.p0.ndim != 1:
@@ -322,6 +325,7 @@ class ParameterNormalizer:
         jax.Array
             Normalized parameters of shape (n_params,)
         """
+        require_x64()
         params = self._check_width(jnp.asarray(params, dtype=jnp.float64))
 
         # Apply normalization: (params - offset) / scale
@@ -344,6 +348,7 @@ class ParameterNormalizer:
         jax.Array
             Parameters in original space of shape (n_params,)
         """
+        require_x64()
         normalized_params = self._check_width(
             jnp.asarray(normalized_params, dtype=jnp.float64)
         )
@@ -374,6 +379,7 @@ class ParameterNormalizer:
         >>> print(lb_norm, ub_norm)
         [0.] [1.]
         """
+        require_x64()
         if self.original_bounds is None:
             # No bounds: return infinite bounds in normalized space
             lb = jnp.full(self.n_params, -jnp.inf, dtype=jnp.float64)
@@ -463,6 +469,7 @@ class NormalizedModelWrapper:
         jax.Array
             Model predictions
         """
+        x = to_float64(x)  # also switches x64 back on
         # Convert normalized parameters to array
         normalized_params_array = jnp.asarray(normalized_params, dtype=jnp.float64)
 

@@ -58,18 +58,18 @@ def _singular_normal_matrix():
     ],
     ids=["large-negative", "float32", "singular-large-norm"],
 )
-def test_regularize_hessian_is_positive_definite_in_input_dtype(H):
+def test_regularize_hessian_is_positive_definite(H):
     guard = NumericalStabilityGuard()
     for matrix in _singular_normal_matrix() if isinstance(H, str) else [H]:
         H_reg = guard.regularize_hessian(matrix)
-        assert H_reg.dtype == matrix.dtype
+        assert H_reg.dtype == jnp.float64
         assert jnp.all(jnp.isfinite(jnp.linalg.cholesky(H_reg)))
 
 
-def test_regularize_hessian_fallback_keeps_dtype():
+def test_regularize_hessian_fallback_is_float64():
     H = jnp.array([[np.nan, 0.0], [0.0, 1.0]], dtype=jnp.float32)
     with pytest.warns(UserWarning, match="regularize_hessian"):
-        assert NumericalStabilityGuard().regularize_hessian(H).dtype == jnp.float32
+        assert NumericalStabilityGuard().regularize_hessian(H).dtype == jnp.float64
 
 
 # a03
@@ -321,13 +321,14 @@ def test_health_report_with_complex_plugin_data_is_strict_json(dtype):
     assert out["peak"] == {"real": 0.0, "imag": 2.0}
 
 
-# half precision: the a01 dtype change must not lose what float64 widening gave
+# half precision is widened, so the eigendecomposition no longer needs a fallback
 @pytest.mark.parametrize("dtype", [jnp.float16, jnp.bfloat16])
 @pytest.mark.parametrize(
     "H", [[[0, 0], [0, 3]], [[0, 0], [0, 0]], [[1, 1], [1, 1]]], ids=str
 )
-def test_regularize_hessian_half_precision_fallback_stays_definite(dtype, H):
-    with pytest.warns(UserWarning, match="regularize_hessian"):
+def test_regularize_hessian_half_precision_stays_definite(dtype, H):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
         H_reg = NumericalStabilityGuard().regularize_hessian(jnp.array(H, dtype=dtype))
     assert H_reg.dtype == jnp.float64
     assert jnp.all(jnp.isfinite(jnp.linalg.cholesky(H_reg)))

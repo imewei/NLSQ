@@ -52,6 +52,7 @@ except ImportError:  # pragma: no cover
 from nlsq.caching.memory_manager import get_memory_manager
 from nlsq.caching.unified_cache import get_global_cache
 from nlsq.common_scipy import EPS, in_bounds, make_strictly_feasible
+from nlsq.config import require_x64, to_float64
 from nlsq.constants import DEFAULT_FTOL, DEFAULT_GTOL, DEFAULT_XTOL
 from nlsq.core._option_checks import (
     has_complex,
@@ -1822,6 +1823,7 @@ class LeastSquares:
             than the number of parameters. Subclass of both ``TypeError`` and
             ``ValueError``.
         """
+        require_x64()
         # Step 1: Initialize parameters and validate options
         if kwargs is None:
             kwargs = {}
@@ -1880,6 +1882,8 @@ class LeastSquares:
             ydata = np.asarray(ydata)
         if isinstance(xdata, (list, tuple)) and all(np.isscalar(v) for v in xdata):
             xdata = np.asarray(xdata)
+        # float16/float32 data would make the model and residuals run in float32
+        xdata, ydata = to_float64(xdata), to_float64(ydata)
 
         if data_mask is None and ydata is not None:
             data_mask = jnp.ones(len(ydata), dtype=bool)

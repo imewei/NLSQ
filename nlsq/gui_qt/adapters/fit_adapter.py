@@ -38,6 +38,7 @@ from typing import Any, Protocol, runtime_checkable
 import numpy as np
 
 from nlsq.callbacks import StopOptimization
+from nlsq.config import require_x64
 from nlsq.core.minpack import fit
 from nlsq.gui_qt.session_state import VALID_WORKFLOWS, n_points
 from nlsq.result import CurveFitResult, OptimizeWarning
@@ -873,6 +874,7 @@ def evaluate_model(model: Any, x: Any, popt: Any, n: int) -> np.ndarray:
     ValueError
         If the model output cannot be broadcast to ``(n,)``.
     """
+    require_x64()
     return np.array(np.broadcast_to(np.asarray(call_model(model, x, popt)), (n,)))
 
 
@@ -896,6 +898,7 @@ def confidence_band(result: Any, x: np.ndarray) -> tuple[np.ndarray, np.ndarray]
         None when the result has no ``confidence_band`` method or ``pcov``, or
         the call fails.
     """
+    require_x64()
     method = getattr(result, "confidence_band", None)
     if not callable(method) or getattr(result, "pcov", None) is None:
         return None

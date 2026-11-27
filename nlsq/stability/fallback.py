@@ -34,6 +34,7 @@ from typing import Any, ClassVar, Protocol
 
 import numpy as np
 
+from nlsq.config import require_x64
 from nlsq.precision.bound_inference import infer_bounds
 from nlsq.result import OptimizeWarning
 from nlsq.utils.logging import get_logger
@@ -996,6 +997,7 @@ class FallbackOrchestrator:
         exceptions or non-finite parameters. Use ``full_output=True`` or
         ``timeit=True`` without ``return_eval`` for status-aware fallback.
         """
+        require_x64()
         from nlsq.core.minpack import (
             curve_fit,  # Deferred import to avoid circular dependency
         )

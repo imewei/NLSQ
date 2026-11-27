@@ -15,6 +15,8 @@ from typing import TYPE_CHECKING
 import jax
 import jax.numpy as jnp
 
+from nlsq.config import require_x64, to_float64
+
 if TYPE_CHECKING:
     from jax import Array
 
@@ -26,8 +28,9 @@ __all__ = [
 
 
 def _as_float(a: Array) -> Array:
-    """Promote integer/bool input so ``ub - lb`` cannot wrap in the integer dtype."""
-    a = jnp.asarray(a)
+    """Widen to float64; integer input would wrap in ``ub - lb``."""
+    require_x64()  # before asarray, which would otherwise narrow float64 input
+    a = to_float64(jnp.asarray(a))
     return a if jnp.issubdtype(a.dtype, jnp.floating) else a.astype(float)
 
 
@@ -65,7 +68,7 @@ def transform_to_bounds(
     >>> lb = jnp.array([0.0, 0.0, 0.0])
     >>> ub = jnp.array([1.0, 10.0, 100.0])
     >>> transform_to_bounds(x, lb, ub)
-    Array([0.5, 7.310586, 26.894142], dtype=float32)
+    Array([ 0.5       ,  7.31058579, 26.89414214], dtype=float64)
     """
     x_unbounded = _as_float(x_unbounded)
     lower_bounds, upper_bounds = _as_float(lower_bounds), _as_float(upper_bounds)
@@ -116,7 +119,7 @@ def transform_from_bounds(
     >>> lb = jnp.array([0.0, 0.0, 0.0])
     >>> ub = jnp.array([1.0, 10.0, 100.0])
     >>> transform_from_bounds(x, lb, ub)
-    Array([0., 0., 0.], dtype=float32)
+    Array([0., 0., 0.], dtype=float64)
     """
     # Normalize to [0, 1]
     x_bounded = _as_float(x_bounded)
