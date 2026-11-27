@@ -39,7 +39,9 @@ def transform_to_bounds(
     """Transform unbounded CMA-ES samples to bounded parameter space.
 
     Uses sigmoid transformation for smooth, differentiable bounds handling:
-    x_bounded = lb + (ub - lb) * sigmoid(x_unbounded)
+    x_bounded = lb + (ub - lb) * sigmoid(x_unbounded), evaluated as
+    ub - (ub - lb) * sigmoid(-x_unbounded) for positive ``x_unbounded`` to keep
+    precision near ``ub``, and clipped to ``[lb, ub]``.
 
     Parameters
     ----------
@@ -65,16 +67,19 @@ def transform_to_bounds(
     >>> transform_to_bounds(x, lb, ub)
     Array([0.5, 7.310586, 26.894142], dtype=float32)
     """
-    # jax.nn.sigmoid is a numerically stable piecewise implementation (no
-    # exp() overflow for large |x|) and, unlike a two-branch jnp.where,
-    # never evaluates a diverging exp() in the branch not taken -- that
-    # inactive-branch overflow can still poison reverse-mode AD gradients
-    # through jnp.where.
-    sigmoid_x = jax.nn.sigmoid(x_unbounded)
-
-    # Map to bounds: lb + (ub - lb) * sigmoid(x)
+    x_unbounded = _as_float(x_unbounded)
     lower_bounds, upper_bounds = _as_float(lower_bounds), _as_float(upper_bounds)
-    return lower_bounds + (upper_bounds - lower_bounds) * sigmoid_x
+    width = upper_bounds - lower_bounds
+
+    # Map each half from its nearer endpoint: lb + width * sigmoid(x) rounds
+    # away a small ub (lb=-1e12, ub=-1e-6) and can even pass it. Both branches
+    # are safe under jnp.where: jax.nn.sigmoid never overflows for large |x|.
+    mapped = jnp.where(
+        x_unbounded > 0,
+        upper_bounds - width * jax.nn.sigmoid(-x_unbounded),
+        lower_bounds + width * jax.nn.sigmoid(x_unbounded),
+    )
+    return jnp.clip(mapped, lower_bounds, upper_bounds)
 
 
 def transform_from_bounds(

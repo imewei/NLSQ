@@ -7,6 +7,7 @@ Behavior preservation against the old call sites is pinned by
 from __future__ import annotations
 
 import contextlib
+import itertools
 import warnings
 from types import SimpleNamespace
 
@@ -379,3 +380,215 @@ class TestColumnNorms:
         out = np.asarray(_column_norms(J))
         assert out[0] == pytest.approx(5.0)
         assert np.isnan(out[1])
+
+
+def _structured_reference(free, B):
+    """``pinv(A.T @ A)`` for ``A = free @ B`` with independent ``free`` and known ``B``."""
+    norm = np.linalg.norm(free, axis=0)
+    Rf = np.linalg.qr(free / norm, mode="r")
+    factor = (B.T @ np.linalg.inv(B @ B.T) / norm) @ np.linalg.inv(Rf)
+    return factor @ factor.T
+
+
+def _pcov_of(A, svd=_svd, n_eff=None):
+    """``pcov_from_jacobian`` of a rank-deficient ``A``, which must always warn."""
+    with pytest.warns(OptimizeWarning, match="rank-deficient"):
+        return pcov_from_jacobian(
+            jnp.asarray(A),
+            1.0,
+            n_eff or max(A.shape[0], 20),
+            A.shape[1],
+            True,
+            svd,
+        )
+
+
+def _assert_accurate(pcov, ref):
+    scale = np.sqrt(np.outer(np.diag(ref), np.diag(ref)))
+    assert np.all(pcov[scale == 0] == 0)
+    scale = np.where(scale == 0, 1.0, scale)
+    np.testing.assert_array_less(np.abs(pcov - ref) / scale, 1e-4)
+
+
+# Issue #94: column 4 = k * column 3, columns 0 and 2 small and nearly dependent on the
+# rest, so a computed null vector carries SVD noise on columns 0 and 2.
+_ISSUE_94_R = np.array(
+    [
+        [-6.8e-05, -2.6, -7.0e-05, 2.0, 0.0],
+        [0.0, -0.28, -2.2e-07, 0.89, 0.0],
+        [0.0, 0.0, 4.4e-10, -0.19, 0.0],
+        [0.0, 0.0, 0.0, 3.9, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0],
+    ]
+)
+
+
+@pytest.mark.parametrize("svd", [_covariance_svd, _svd], ids=["jax", "numpy"])
+# -2**-7 makes column 4 an exact multiple (computable); the others only to round-off
+@pytest.mark.parametrize("k", [-0.0089, 0.0089, -(2.0**-7)])
+@pytest.mark.parametrize("order", [(0, 1, 2, 3, 4), (0, 1, 3, 4, 2)])
+@pytest.mark.parametrize("rebuild", [True, False])
+def test_issue_94_dependency_pcov_is_inf_or_accurate(svd, k, order, rebuild):
+    rng = np.random.default_rng(0)
+    order = list(order)
+    eps = np.finfo(float).eps
+    B = np.hstack([np.eye(4), np.zeros((4, 1))])
+    B[3, 4] = k
+    exact = k == -(2.0**-7)
+    for trial in range(41):
+        J = _ISSUE_94_R.copy()
+        J[:, 4] = k * J[:, 3]
+        A = np.vstack([J, np.zeros((15, 5))])
+        if trial:  # change every entry by at most one ulp
+            A = A * (1 + eps * rng.choice([-1.0, 0.0, 1.0], A.shape))
+            if rebuild:
+                A[:, 4] = k * A[:, 3]
+        pcov, warn_cov = _pcov_of(A[:, order], svd)
+        if exact and (rebuild or not trial):
+            assert not warn_cov
+        if warn_cov:
+            assert np.isposinf(pcov).all()
+            continue
+        ref = _structured_reference(A[:, :4], B)[np.ix_(order, order)]
+        _assert_accurate(pcov, ref)
+
+
+@pytest.mark.parametrize("svd", [_covariance_svd, _svd], ids=["jax", "numpy"])
+def test_exact_dyadic_dependencies_pcov_is_accurate(svd):
+    """Two exact null directions, column-norm ratio 2.7e5: was finite but 3e-4 wrong."""
+    F = np.array([[1, 5, 7, 6], [0, 1, 1, 6], [0, 0, 1 / 64, 1], [0, 0, 0, 3.0]])
+    B = np.array(
+        [
+            [1 / 256, 0, 0, 0, 192, -4],
+            [0, 1 / 64, 0, 0, 0, 0],
+            [0, 0, 1 / 64, 0, 0, -4],
+            [0, 0, 0, 64, -128, 8.0],
+        ]
+    )
+    A = np.vstack([F @ B, np.zeros((16, 6))])
+    pcov, warn_cov = _pcov_of(A, svd)
+    assert not warn_cov
+    _assert_accurate(pcov, _structured_reference(F, B))
+
+
+@pytest.mark.parametrize("order", [(0, 1, 2, 3, 4), (2, 0, 4, 1, 3), (4, 3, 2, 1, 0)])
+def test_disjoint_blocks_with_duplicate_and_zero_column(order):
+    delta = 0.0010592537251772876
+    A = np.zeros((20, 5))
+    A[0, :2] = 1
+    A[1, 1] = delta
+    A[2, 2:4] = 1
+    inv = np.array([[1.0, -1.0 / delta], [0.0, 1.0 / delta]])
+    ref = np.zeros((5, 5))
+    ref[:2, :2] = inv @ inv.T
+    ref[2:4, 2:4] = 0.25
+    order = list(order)
+    pcov, warn_cov = _pcov_of(A[:, order])
+    assert not warn_cov
+    _assert_accurate(pcov, ref[np.ix_(order, order)])
+
+
+def _gauss(x, mu, width):
+    return np.exp(-0.5 * ((x - mu) / width) ** 2)
+
+
+def _separated_gaussians():
+    x = np.linspace(-10.0, 10.0, 401)
+    peaks = [_gauss(x, -4.0, 0.8), _gauss(x, 4.0, 1.0), _gauss(x, 4.3, 1.0)]
+    d_mu = [2.0 * peaks[1] * (x - 4.0), 1.5 * peaks[2] * (x - 4.3)]
+    return np.stack([peaks[0], peaks[1], d_mu[0], peaks[2], d_mu[1]], axis=1)
+
+
+def _odd_polynomial():
+    x = np.linspace(-1.0, 1.0, 201)
+    return np.stack([np.ones_like(x), x, x**3], axis=1)
+
+
+@pytest.mark.parametrize("make", [_separated_gaussians, _odd_polynomial])
+def test_duplicated_column_beside_weakly_coupled_columns_is_accurate(make):
+    """``(c1 + c2) * f0 + ...``: the cross-covariances are tiny but well defined."""
+    free = make()
+    p = free.shape[1]
+    B = np.hstack([np.eye(p)[:, :1], np.eye(p)])  # column 0 appears twice
+    pcov, warn_cov = _pcov_of(free @ B)
+    assert not warn_cov
+    _assert_accurate(pcov, _structured_reference(free, B))
+
+
+@pytest.mark.parametrize("svd", [_covariance_svd, _svd], ids=["jax", "numpy"])
+def test_two_multi_term_dependencies_across_column_scales_are_accurate(svd):
+    rng = np.random.default_rng(5)
+    free = rng.integers(-8, 9, size=(30, 3)) * np.array([2.0**-20, 1.0, 2.0**12])
+    B = np.array([[1, 0, 0, 2.0**20, 0], [0, 1, 0, 1, 3], [0, 0, 1, 0, -(2.0**-12)]])
+    pcov, warn_cov = _pcov_of(free @ B, svd)
+    assert not warn_cov
+    _assert_accurate(pcov, _structured_reference(free, B))
+
+
+@pytest.mark.parametrize("svd", [_covariance_svd, _svd], ids=["jax", "numpy"])
+def test_zero_column_does_not_skip_the_spectrum_check(svd):
+    """Two nearly parallel columns plus a zero column: was finite and 2e-3 wrong."""
+    rng = np.random.default_rng(92)
+    F = [rng.integers(-8, 9, size=(20, 2)) for _ in range(3)][-1].astype(float)
+    F[:, 1] = F[:, 0] + 2.0**-43 * F[:, 1]
+    pcov, warn_cov = _pcov_of(F @ np.array([[1.0, 0, 0], [0, 1, 0]]), svd)
+    assert warn_cov
+    assert np.isposinf(pcov).all()
+
+
+@pytest.mark.parametrize("svd", [_covariance_svd, _svd], ids=["jax", "numpy"])
+def test_discarded_direction_above_rounding_is_inf_or_accurate(svd):
+    """A large n raises the rank cutoff: the discarded direction is not rounding."""
+    A = np.array(
+        [
+            [-3.0, -2.999999998137355, -5.9999999985448085],
+            [-2.0, -2.000000014901161, -4.000000015308615],
+            [-6.0, -6.00000000372529, -12.00000000349246],
+        ]
+    )
+    # pinv of the rank-2 truncation of the column-equilibrated A, in 80 digits
+    mpmath = pytest.importorskip("mpmath")
+    with mpmath.workdps(80):
+        M = mpmath.matrix(A.tolist())
+        D = [mpmath.norm(M[:, j]) for j in range(3)]
+        E = mpmath.matrix([[M[i, j] / D[j] for j in range(3)] for i in range(3)])
+        _, s, V = mpmath.svd_r(E)
+        Mr = mpmath.matrix([[s[i] * V[i, j] * D[j] for j in range(3)] for i in (0, 1)])
+        G = (Mr * Mr.T) ** -1
+        X = Mr.T * G * G * Mr
+        ref = np.array([[float(X[i, j]) for j in range(3)] for i in range(3)])
+    pcov, warn_cov = _pcov_of(A, svd, n_eff=500_000)
+    if warn_cov:
+        assert np.isposinf(pcov).all()
+    else:
+        _assert_accurate(pcov, ref)
+
+
+def test_ill_conditioned_pair_does_not_leak_into_a_duplicate_group():
+    """Two nearly parallel columns beside a graded duplicate pair: was 3e-2 wrong."""
+    u = np.array([0.0, 5, 3, 7, 6, 0, 5])
+    v = np.array([0.0, -6, -7, 1, -5, -5, 4])
+    w = np.array([-5.0, 2, 0, -4, -2, -7, -8])
+    F = np.stack([u / 8, (u + 2.0**-30 * v) / 32, 128 * w], axis=1)
+    B = np.array([[1.0, 0, 0, 0], [0, 1, 0, 0], [0, 0, 64, 1]])
+    pcov, warn_cov = _pcov_of(F @ B)
+    assert not warn_cov
+    _assert_accurate(pcov, _structured_reference(F, B))
+
+
+@pytest.mark.parametrize("svd", [_covariance_svd, _svd], ids=["jax", "numpy"])
+def test_singular_factor_after_the_cut_is_inf_not_an_error(svd):
+    """Removing the discarded part leaves a singular matrix: used to raise."""
+    d, c = 2.0**-33, 0.75 * 2.0**-33
+    C = np.array(
+        [
+            [1.0, 1, 1, 1, 1, 1, 1],
+            [0, d, -d, 0, 0, 0, 0],
+            [0, 0, 0, c, -c, c, -c],
+        ]
+    )
+    for order in itertools.permutations(range(3)):
+        for n_eff in (2**16, 2**18, 2**21):
+            pcov, warn_cov = _pcov_of(C[list(order)], svd, n_eff=n_eff)
+            assert warn_cov == np.isposinf(pcov).all()
+            assert warn_cov or np.isfinite(pcov).all()

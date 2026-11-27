@@ -42,12 +42,14 @@ Dangerous Patterns Blocked
 """
 
 import ast
+import hashlib
 import logging
 import os
 import sys
 import threading
 from contextlib import contextmanager
 from dataclasses import dataclass
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any
 
@@ -1954,6 +1956,61 @@ def resource_limits(timeout: float = 10.0, memory_mb: int = 512):
             resource.setrlimit(resource.RLIMIT_AS, (old_soft, old_hard))
 
 
+# makes "no handler yet, add one" atomic; separate from _audit_logger_lock, which is
+# held while get_audit_logger() constructs an AuditLogger
+_audit_handler_lock = threading.Lock()
+
+
+class _ReleasingFileHandler(RotatingFileHandler):
+    """Rotating handler that holds the audit file open only while writing.
+
+    Each destination keeps its shared handler for the life of the process, so an
+    open stream per destination would cost one descriptor per run directory.
+    """
+
+    def __init__(self, *args: Any, **kwargs: Any):
+        super().__init__(*args, **kwargs)  # opens once: an unwritable path raises
+        self._release()
+
+    def _release(self) -> None:
+        """Close the stream; the next record reopens it."""
+        stream, self.stream = self.stream, None
+        if stream is not None:
+            stream.close()
+
+    def emit(self, record: logging.LogRecord) -> None:
+        """Write one record and release the file.
+
+        Parameters
+        ----------
+        record : logging.LogRecord
+            Record to write. ``Handler.handle`` holds the handler lock here.
+        """
+        try:
+            super().emit(record)
+        finally:
+            try:
+                self._release()
+            except OSError:
+                self.handleError(record)
+
+    def handleError(self, record: logging.LogRecord) -> None:
+        """Report a record that could not be written, with its text.
+
+        Parameters
+        ----------
+        record : logging.LogRecord
+            The record that failed.
+        """
+        # explicit: logging.raiseExceptions=False would otherwise drop it silently
+        logger.error(
+            "audit record not written to %s: %s",
+            self.baseFilename,
+            record.getMessage(),
+        )
+        super().handleError(record)
+
+
 class AuditLogger:
     """Audit logger for model loading attempts.
 
@@ -1998,24 +2055,26 @@ class AuditLogger:
 
     def _setup_logger(self):
         """Set up the audit logger with rotation."""
-        from logging.handlers import RotatingFileHandler
-
-        self._logger = logging.getLogger("nlsq.audit")
+        # one child logger per destination: a shared logger kept the first file's
+        # handler and sent every later instance's records there
+        digest = hashlib.sha256(str(Path(self.log_file).resolve()).encode()).hexdigest()
+        self._logger = logging.getLogger(f"nlsq.audit.{digest[:16]}")
         self._logger.setLevel(logging.INFO)
 
         # Avoid duplicate handlers
-        if not self._logger.handlers:
-            handler = RotatingFileHandler(
-                self.log_file,
-                maxBytes=self.max_size_bytes,
-                backupCount=min(self.retention_days, 10),
-            )
-            formatter = logging.Formatter(
-                "%(asctime)s - %(levelname)s - %(message)s",
-                datefmt="%Y-%m-%d %H:%M:%S",
-            )
-            handler.setFormatter(formatter)
-            self._logger.addHandler(handler)
+        with _audit_handler_lock:
+            if not self._logger.handlers:
+                handler = _ReleasingFileHandler(
+                    self.log_file,
+                    maxBytes=self.max_size_bytes,
+                    backupCount=min(self.retention_days, 10),
+                )
+                formatter = logging.Formatter(
+                    "%(asctime)s - %(levelname)s - %(message)s",
+                    datefmt="%Y-%m-%d %H:%M:%S",
+                )
+                handler.setFormatter(formatter)
+                self._logger.addHandler(handler)
 
     def log_load_attempt(
         self,

@@ -188,7 +188,7 @@ class MemoryManager:
 
         if time_span <= 0:
             # All calls happened at the same time, assume very high frequency
-            return 15.0
+            return max(self._memory_cache_ttl, 15.0)
 
         # Compute calls per second
         num_calls = len(self._call_frequency_tracker)
@@ -198,10 +198,10 @@ class MemoryManager:
         # Memory availability changes slowly, so aggressive caching is safe
         if calls_per_sec > 100:
             # High frequency: use 15s TTL (memory is stable)
-            return 15.0
+            return max(self._memory_cache_ttl, 15.0)
         if calls_per_sec > 10:
             # Medium frequency: use 10s TTL
-            return 10.0
+            return max(self._memory_cache_ttl, 10.0)
         # Low frequency: use default TTL
         return self._memory_cache_ttl
 
@@ -847,7 +847,7 @@ class MemoryManager:
             if len(self.memory_pool) <= max_arrays:
                 return
 
-            while len(self.memory_pool) > max_arrays:
+            while self.memory_pool and len(self.memory_pool) > max_arrays:
                 self.memory_pool.popitem(last=False)
 
         gc.collect()

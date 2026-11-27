@@ -706,7 +706,10 @@ class MemoryBudgetSelector:
                 # on and logged. 1.0 keeps threshold_gb as the true budget.
                 safety_factor=1.0,
                 min_chunk_size=min_chunk_size,
-                max_chunk_size=1_000_000,
+                # The chunked engine sizes its chunks from max_chunk_size (and
+                # raises them for an underdetermined parameter count);
+                # streaming_batch_size is what the CMA-ES route reads.
+                max_chunk_size=chunk_size,
                 streaming_batch_size=chunk_size,
             ),
         )

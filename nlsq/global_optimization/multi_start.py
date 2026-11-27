@@ -65,7 +65,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from nlsq.core.problem import finite_rows
+from nlsq.core.problem import finite_rows, rows_used_by_fit
 from nlsq.global_optimization.config import GlobalOptimizationConfig
 
 # Type-only import to avoid circular dependency
@@ -103,6 +103,13 @@ def _unwrap_timeit(out: Any) -> Any:
     return result
 
 
+def _tag_timeit(out: Any, modes: dict[str, Any], diagnostics: dict) -> Any:
+    """Add the diagnostics to a ``timeit`` tuple's result (no other mode has one)."""
+    if modes.keys() == {"timeit"}:
+        out[2]["multistart_diagnostics"] = diagnostics
+    return out
+
+
 def _format_tuple_mode(
     result: Any,
     f: Callable,
@@ -116,7 +123,8 @@ def _format_tuple_mode(
     form, without re-solving (a re-solve would exceed max_nfev and re-run stateful
     models/callbacks)."""
     if modes.keys() == {"timeit"}:
-        return result._timeit_out  # the winner's own tuple, with its solver timing
+        # the winner's own tuple, with its solver timing
+        return _tag_timeit(result._timeit_out, modes, result["multistart_diagnostics"])
     from nlsq.core.minpack import _apply_output_flags
 
     if n_rows is not None and modes.get("return_eval"):
@@ -954,7 +962,7 @@ class MultiStartOrchestrator:
                 **tuple_modes,
             )
             if isinstance(result, tuple):
-                return result  # type: ignore[return-value]
+                return _tag_timeit(result, tuple_modes, diagnostics)
 
             # Add diagnostics to result
             result["multistart_diagnostics"] = diagnostics
@@ -964,9 +972,17 @@ class MultiStartOrchestrator:
         # return_eval/full_output curve_fit ignores timeit, so attempts run plain.
         kwargs["timeit"] = tuple_modes.keys() == {"timeit"}
 
-        # Rows with NaN/Inf (dropped later by nan_policy='omit') must not reach the
-        # p0 / bounds heuristics, which would return NaN for them.
-        x_fin, y_fin = finite_rows(xdata, ydata)
+        # The p0 / bounds heuristics see only the rows the fit uses (no masked,
+        # omitted or zero-weight rows) and no NaN/Inf, which would give NaN.
+        x_fin, y_fin = finite_rows(
+            *rows_used_by_fit(
+                xdata,
+                ydata,
+                kwargs.get("sigma"),
+                kwargs.get("data_mask"),
+                kwargs.get("nan_policy"),
+            )
+        )
 
         # Determine number of parameters
         user_p0_given = p0 is not None

@@ -54,6 +54,7 @@ from nlsq.caching.unified_cache import get_global_cache
 from nlsq.common_scipy import EPS, in_bounds, make_strictly_feasible
 from nlsq.constants import DEFAULT_FTOL, DEFAULT_GTOL, DEFAULT_XTOL
 from nlsq.core._option_checks import (
+    has_complex,
     require_usable_tolerances,
     validate_f_scale,
     validate_max_nfev,
@@ -168,6 +169,13 @@ class _ImproperInputError(TypeError, ValueError):
     leastsq/curve_fit compatibility, ``ValueError`` as scipy's least_squares)."""
 
 
+def _real_array(name: str, value: Any) -> np.ndarray:
+    """``value`` as a float array; ``ValueError`` rather than dropping an imaginary part."""
+    if has_complex(value):
+        raise ValueError(f"`{name}` must be real.")
+    return np.asarray(value, dtype=float)
+
+
 def prepare_bounds(bounds, n) -> tuple[np.ndarray, np.ndarray]:
     """Prepare bounds for optimization.
 
@@ -186,10 +194,15 @@ def prepare_bounds(bounds, n) -> tuple[np.ndarray, np.ndarray]:
     -------
     Tuple[np.ndarray, np.ndarray]
         The prepared lower and upper bounds arrays.
+
+    Raises
+    ------
+    ValueError
+        If either bound is complex.
     """
     if hasattr(bounds, "lb") and hasattr(bounds, "ub"):  # scipy.optimize.Bounds
         bounds = (bounds.lb, bounds.ub)
-    lb, ub = (np.asarray(b, dtype=float) for b in bounds)
+    lb, ub = (_real_array("bounds", b) for b in bounds)
     if lb.ndim == 0:
         lb = np.resize(lb, n)
 
@@ -279,11 +292,14 @@ def check_x_scale(
     ------
     ValueError
         If ``x_scale`` is neither ``'jac'`` nor an array_like of finite
-        positive numbers, or if its shape is inconsistent with ``x0``.
+        positive real numbers, or if its shape is inconsistent with ``x0``.
     """
 
     if isinstance(x_scale, str) and x_scale == "jac":
         return x_scale
+
+    if has_complex(x_scale):
+        raise ValueError("`x_scale` must be real.")
 
     try:
         x_scale_arr = np.asarray(x_scale, dtype=float)
@@ -427,6 +443,11 @@ def _safe_coords(xdata: jnp.ndarray, data_mask: jnp.ndarray) -> jnp.ndarray:
     and for the streaming paths. A batch-dependent model (``x - mean(x)``) sees
     the substituted coordinates of excluded rows.
     """
+    if type(xdata) in (tuple, list):  # coordinate containers such as (X, Y)
+        if len(xdata) != data_mask.shape[0] or any(jnp.ndim(c) for c in xdata):
+            return type(xdata)(_safe_coords(c, data_mask) for c in xdata)
+        # one channel given as a flat sequence: substitute, keep its type
+        return type(xdata)(_safe_coords(jnp.asarray(xdata), data_mask))
     if (
         not hasattr(xdata, "ndim")
         or xdata.ndim == 0
@@ -435,6 +456,74 @@ def _safe_coords(xdata: jnp.ndarray, data_mask: jnp.ndarray) -> jnp.ndarray:
         return xdata
     first_valid = jnp.take(xdata, jnp.argmax(data_mask), axis=-1)[..., None]
     return jnp.where(data_mask, xdata, first_valid)
+
+
+def _retained_factor(factor: jnp.ndarray, keep: jnp.ndarray) -> jnp.ndarray:
+    """Cholesky factor of ``factor @ factor.T`` restricted to the kept observations.
+
+    Parameters
+    ----------
+    factor : jnp.ndarray
+        Lower-triangular ``(m, m)`` factor; entries above the diagonal are ignored.
+    keep : jnp.ndarray
+        Boolean mask of shape ``(m,)``.
+
+    Returns
+    -------
+    jnp.ndarray
+        ``(m, m)`` lower-triangular factor whose kept block is the Cholesky factor
+        of the kept covariance block and which is the identity elsewhere, so that
+        whitening a masked residual (or Jacobian) equals dropping the excluded
+        observations. ``factor`` itself if it already has the identity there.
+    """
+    m = keep.shape[0]
+    both = keep[:, None] & keep[None, :]
+    eye = jnp.eye(m, dtype=factor.dtype)
+    lower = jnp.tril(factor)
+    # curve_fit already decouples sigma: skip a second O(m^3) factorisation
+    if not bool(jnp.any(jnp.where(both, 0, lower - eye))):
+        return factor
+    kept = jnp.flatnonzero(keep)
+    # thin QR of the k kept rows, O(m k^2), instead of cholesky(L @ L.T), which
+    # would square the condition number
+    R = jnp.linalg.qr(lower[kept].T, mode="r")
+    sign = jnp.where(jnp.diagonal(R) < 0, -1.0, 1.0)
+    return eye.at[jnp.ix_(kept, kept)].set(R.T * sign)
+
+
+def _prepare_transform(transform: Any, data_mask: jnp.ndarray) -> jnp.ndarray:
+    """Validate an array-like residual ``transform`` and apply ``data_mask`` to it.
+
+    Parameters
+    ----------
+    transform : array_like
+        Weights of shape ``(m,)`` (or ``(1,)``, broadcast to every observation),
+        or a lower-triangular covariance factor of shape ``(m, m)``.
+    data_mask : jnp.ndarray
+        Boolean mask of shape ``(m,)``.
+
+    Returns
+    -------
+    jnp.ndarray
+        The float transform; a 2-D factor is restricted to the kept observations.
+
+    Raises
+    ------
+    ValueError
+        If ``transform`` is complex or has any other shape.
+    """
+    if has_complex(transform):
+        raise ValueError("`transform` must be real.")
+    transform = jnp.asarray(transform, dtype=float)
+    m = data_mask.shape[0]
+    if transform.shape not in ((m,), (1,), (m, m)):
+        raise ValueError(
+            f"`transform` must have shape ({m},) or ({m}, {m}) to match the "
+            f"{m} observations, got {transform.shape}."
+        )
+    if transform.ndim == 2 and not bool(jnp.all(data_mask)):
+        transform = _retained_factor(transform, data_mask)
+    return transform
 
 
 def _closure_aware_changed(old_fn: Callable | None, new_fn: Callable) -> bool:
@@ -1028,10 +1117,7 @@ class LeastSquares:
             validate_f_scale(f_scale)
 
         # Validate x0
-        if np.iscomplexobj(x0):
-            raise ValueError("`x0` must be real.")
-
-        x0 = np.atleast_1d(x0).astype(float)
+        x0 = np.atleast_1d(_real_array("x0", x0)).astype(float)  # always a copy
 
         if x0.ndim > 1:
             raise ValueError("`x0` must have at most 1 dimension.")
@@ -1642,6 +1728,9 @@ class LeastSquares:
             Trust-region subproblem solver. ``'exact'`` (default) uses an SVD.
             ``'lsmr'`` is a matrix-free *conjugate-gradient* solver, not
             scipy's LSMR, so it can take different steps than scipy's.
+            ``'sparse'`` is not implemented: it warns and runs the ``'exact'``
+            solver, or ``'lsmr'`` if the memory check (``enable_stability``)
+            rejects the dense one.
         tr_options : dict, optional
             Accepted for scipy compatibility but not used by either solver
             (scipy also ignores it for ``'exact'``); a non-empty value with
@@ -1675,7 +1764,11 @@ class LeastSquares:
         data_mask : array_like, optional
             Boolean mask for data exclusion.
         transform : array_like, optional
-            Transformation matrix for weighted fitting.
+            Residual weighting for ``xdata``/``ydata`` fits, with ``m`` the number
+            of observations: weights of shape ``(m,)`` (or ``(1,)``) multiplying
+            the residuals, or the lower-triangular Cholesky factor ``(m, m)`` of
+            their covariance. With ``data_mask``, a covariance factor is
+            restricted to the kept observations.
         timeit : bool, optional
             Record the execution time of each residual and Jacobian evaluation,
             including those at ``x0``, in ``result.all_times`` (``ftimes`` and
@@ -1722,7 +1815,8 @@ class LeastSquares:
             ``'auto'``, ``'fwd'`` or ``'rev'``; or if the inputs fail
             validation (``loss``, ``method``, ``jac``, ``verbose``,
             ``bounds``, ``x0``, ``x_scale``, tolerances, ``tr_solver``,
-            ``f_scale``, ``max_nfev``).
+            ``f_scale``, ``max_nfev``); or if ``transform`` is complex or its
+            shape does not match the observations.
         _ImproperInputError
             If ``method='lm'`` and the number of unmasked residuals is smaller
             than the number of parameters. Subclass of both ``TypeError`` and
@@ -1775,11 +1869,17 @@ class LeastSquares:
             )
         if jac_sparsity is not None:
             warn(
-                "jac_sparsity is ignored: NLSQ auto-detects Jacobian sparsity "
-                "internally (see tr_solver='sparse') rather than accepting a "
-                "user-supplied pattern.",
+                "jac_sparsity is ignored: NLSQ always solves with a dense Jacobian.",
                 stacklevel=2,
             )
+
+        # array_like data: a list cannot be subtracted from a traced prediction,
+        # and a list predictor would skip the masked-coordinate substitution.
+        # Tuples and lists of arrays are model-specific containers; keep them.
+        if isinstance(ydata, (list, tuple)):
+            ydata = np.asarray(ydata)
+        if isinstance(xdata, (list, tuple)) and all(np.isscalar(v) for v in xdata):
+            xdata = np.asarray(xdata)
 
         if data_mask is None and ydata is not None:
             data_mask = jnp.ones(len(ydata), dtype=bool)
@@ -1911,6 +2011,9 @@ class LeastSquares:
                 f"Jacobian mode: '{jacobian_mode_selected}'. Rationale: {jacobian_rationale}",
             )
 
+        if transform is not None and xdata is not None and ydata is not None:
+            transform = _prepare_transform(transform, data_mask)
+
         rfunc, jac_func = self._setup_functions(
             fun,
             jac,
@@ -1973,16 +2076,14 @@ class LeastSquares:
             data_mask,
         )
 
-        # Step 8.5: Detect sparsity and auto-select sparse solver if beneficial
-        # This happens AFTER initial Jacobian computation (so we have J0 available)
-        # Auto-selection triggers when: sparsity >50% AND n_residuals >10K
+        # Step 8.5: Diagnose Jacobian sparsity (>50% zeros AND n_residuals >10K).
+        # shortcut: there is no sparse trust-region solver, so the result is only
+        # reported and every fit uses the dense solvers; dispatch on it once one exists.
         sparsity_ratio = 0.0
         is_sparse_problem = False
-        sparse_solver_selected = False
 
         # Skip sparsity detection when tr_solver is explicitly set (the caller
-        # already knows what solver to use) or for small problems where the
-        # overhead exceeds any benefit (sparse solver requires m > 10K).
+        # already knows what solver to use) or for small problems.
         should_detect_sparsity = (
             tr_solver is None
             and m > 10000
@@ -2005,32 +2106,20 @@ class LeastSquares:
                     threshold=0.01,
                     sample_size=min(100, m),
                 )
-
-                # Auto-select sparse solver only if user hasn't specified one
-                if is_sparse_problem and tr_solver is None:
-                    tr_solver = "sparse"
-                    sparse_solver_selected = True
-                    self.logger.info(
-                        f"Sparse solver activated: sparsity={sparsity_ratio:.1%}, "
-                        f"n_residuals={m}, n_params={n}",
-                    )
-                elif tr_solver is None:
-                    tr_solver = "exact"
-                    self.logger.debug(
-                        f"Dense solver selected: low sparsity ({sparsity_ratio:.1%})",
-                    )
-
+                self.logger.debug(
+                    f"Jacobian sparsity={sparsity_ratio:.1%}, n_residuals={m}, "
+                    f"n_params={n}; using the dense solver",
+                )
             except Exception as e:
-                # If sparsity detection fails, fall back to dense solver
                 self.logger.warning(
                     f"Sparsity detection failed: {e}. Using dense solver.",
                 )
-                if tr_solver is None:
-                    tr_solver = "exact"
-        elif tr_solver is None:
+
+        if tr_solver is None:
             tr_solver = "exact"
 
         # Step 9: Check memory and adjust solver if needed
+        sparse_requested = tr_solver == "sparse"
         tr_solver = self._check_memory_and_adjust_solver(
             m,
             n,
@@ -2038,10 +2127,18 @@ class LeastSquares:
             tr_solver,
             bounded=bool(np.any(np.isfinite(lb)) or np.any(np.isfinite(ub))),
         )
-        # The memory check can silently swap "sparse" for "lsmr" above; keep the
-        # sparsity diagnostic honest about which solver actually ran.
-        sparse_solver_selected = sparse_solver_selected and tr_solver == "sparse"
-
+        if sparse_requested:  # warn only now: the memory check picks the fallback
+            fallback = (
+                "conjugate-gradient solver (tr_solver='lsmr') because the memory "
+                "check rejected the dense one"
+                if tr_solver == "lsmr"
+                else "dense exact (SVD) solver"
+            )
+            warn(
+                f"tr_solver='sparse' is not implemented; using the {fallback}.",
+                UserWarning,
+                stacklevel=2,
+            )
         # Step 10: Create stable wrappers for residual and Jacobian functions
         rfunc, jac_func = self._create_stable_wrappers(rfunc, jac_func)
 
@@ -2085,11 +2182,11 @@ class LeastSquares:
         result = self._process_optimization_result(result, initial_cost, verbose)
 
         # Step 13: Add sparsity diagnostics to result (Task 6.5)
-        # This provides transparency about whether sparse solver was used
+        # "solver" names the linear algebra that ran: always dense (see Step 8.5)
         result.sparsity_detected = {
             "detected": is_sparse_problem,
             "ratio": float(sparsity_ratio),
-            "solver": "sparse" if sparse_solver_selected else "dense",
+            "solver": "dense",
             "n_residuals": m,
             "n_params": n,
         }
@@ -2097,7 +2194,7 @@ class LeastSquares:
         # Log sparsity info in debug mode
         self.logger.debug(
             f"Sparsity diagnostics: detected={is_sparse_problem}, "
-            f"ratio={sparsity_ratio:.1%}, solver={'sparse' if sparse_solver_selected else 'dense'}",
+            f"ratio={sparsity_ratio:.1%}, solver=dense",
         )
 
         return result

@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -419,9 +419,16 @@ class AdvancedOptionsWidget(QWidget):
         # dead mapping entry no producer ever set, so presets like Robust/
         # Quality silently left the Multi-Start checkbox unchecked.
         if isinstance(options.get("workflow"), str):
-            self._multistart_check.setChecked(options["workflow"] == "auto_global")
-            # After setChecked: its toggled handler would overwrite this.
-            self._workflow = options["workflow"]
+            workflow = options["workflow"]
+            changed = workflow != self._workflow
+            # Blocked: the toggled handlers would emit, and keep, "auto" for "hpc"
+            with QSignalBlocker(self._multistart_check):
+                self._multistart_check.setChecked(workflow == "auto_global")
+            self._workflow = workflow
+            # hpc delegates to multi-start, so its options apply with the box off
+            self._multistart_group.setEnabled(workflow in ("auto_global", "hpc"))
+            if changed:
+                self._emit_options()
 
         checkbox_mapping = {
             "absolute_sigma": self._abs_sigma_check,

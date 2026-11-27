@@ -309,7 +309,7 @@ Migration from Old Presets
    * - ``cmaes``
      - ``workflow="auto_global"`` (auto-selects CMA-ES)
    * - ``cmaes-global``
-     - ``workflow="auto_global", cmaes_config=CMAESConfig(n_generations=200)``
+     - ``workflow="auto_global", cmaes_config=CMAESConfig(max_generations=200)``
    * - ``global_auto``
      - ``workflow="auto_global"``
 

@@ -19,7 +19,11 @@ import jax.numpy as jnp
 import numpy as np
 import optax  # type: ignore[import-not-found,import-untyped]
 
-from nlsq.streaming.phases.gauss_newton import project_to_bounds, validate_phase_data
+from nlsq.streaming.phases.gauss_newton import (
+    project_to_bounds,
+    reject_complex,
+    validate_phase_data,
+)
 from nlsq.streaming.telemetry import get_defense_telemetry
 from nlsq.streaming.validators import (
     validate_group_variance_bounds,
@@ -146,26 +150,38 @@ def _full_batch_fits(n_points: int, n_params: int) -> bool:
     )
 
 
-def _scan_loss(loss_fn: Callable, chunk_size: int) -> Callable:
-    """``loss_fn`` evaluated in ``chunk_size``-row pieces (``lax.scan`` + checkpoint)."""
+def _chunk_local_loss(loss_fn: Callable, chunk_size: int, checkpoint: bool) -> Callable:
+    """``loss_fn`` with the model evaluated per ``chunk_size``-row piece.
+
+    ``checkpoint=True`` runs the full chunks under ``lax.scan`` with
+    ``jax.checkpoint`` (one chunk of intermediates in memory); ``False``
+    evaluates them in one ``vmap`` (whole-batch speed and memory). Same value
+    either way.
+    """
     base_sums, penalty = loss_fn.base_sums, loss_fn.penalty
 
     @jax.jit
     def loss(params, x, y):
         n = x.shape[0]
+        if n <= chunk_size:
+            return loss_fn(params, x, y)
         n_full = n // chunk_size
         m = n_full * chunk_size
         xs = x[:m].reshape((n_full, chunk_size, *x.shape[1:]))
         ys = y[:m].reshape((n_full, chunk_size, *y.shape[1:]))
-        shape = jax.eval_shape(base_sums, params, xs[0], ys[0])
-        init = tuple(jnp.zeros(t.shape, t.dtype) for t in shape)
+        if checkpoint:
+            shape = jax.eval_shape(base_sums, params, xs[0], ys[0])
+            init = tuple(jnp.zeros(t.shape, t.dtype) for t in shape)
 
-        @jax.checkpoint
-        def body(carry, xy):
-            a, b = base_sums(params, *xy)
-            return (carry[0] + a, carry[1] + b), None
+            @jax.checkpoint
+            def body(carry, xy):
+                a, b = base_sums(params, *xy)
+                return (carry[0] + a, carry[1] + b), None
 
-        (num, den), _ = jax.lax.scan(body, init, (xs, ys))
+            (num, den), _ = jax.lax.scan(body, init, (xs, ys))
+        else:
+            a, b = jax.vmap(base_sums, in_axes=(None, 0, 0))(params, xs, ys)
+            num, den = a.sum(), b.sum()
         if m < n:
             a, b = base_sums(params, x[m:], y[m:])
             num, den = num + a, den + b
@@ -181,7 +197,7 @@ def _use_full_batch(
     n_params: int,
     fits: Callable[[int, int], bool] | None,
 ) -> bool:
-    """Whole-batch evaluation for this call? Looked up per call, never cached."""
+    """Evaluate all chunks at once this call? Looked up per call, never cached."""
     if not hasattr(loss_fn, "base_sums") or n <= chunk_size:
         return True
     return (_full_batch_fits if fits is None else fits)(n, n_params)
@@ -194,14 +210,17 @@ def chunked_loss_fn(
 ) -> Callable:
     """Differentiable ``loss_fn`` that never evaluates the model on > ``chunk_size`` rows.
 
-    Same value as ``loss_fn(params, x, y)`` (chunk numerator/denominator sums are
-    added, the parameter-only penalty once). Full chunks run under ``lax.scan``
-    with ``jax.checkpoint``, so value AND gradient hold one chunk of model
-    intermediates at a time, not the whole dataset's. Inputs with at most
-    ``chunk_size`` rows and loss functions without the ``base_sums``/``penalty``
-    parts go straight to ``loss_fn``. So does a batch that comfortably fits the
-    memory budget (``_full_batch_fits``): the scan + checkpoint recomputation costs
-    ~1.6x at 1e6 points and only pays off when the batch would not fit.
+    Chunk numerator/denominator sums are added, the parameter-only penalty once.
+    For pointwise models this equals ``loss_fn(params, x, y)``; a batch-dependent
+    model is evaluated per chunk, the same objective as the rest of the hybrid
+    engine. A batch that comfortably fits the memory budget
+    (``_full_batch_fits``) evaluates all chunks in one ``vmap``. Otherwise they
+    run under ``lax.scan`` with ``jax.checkpoint``, so value AND gradient hold one
+    chunk of model intermediates at a time, at the price of slower evaluation.
+    The latter is also used from then on if the model or its derivative has no
+    batching rule (e.g. ``pure_callback`` without ``vmap_method``).
+    Inputs with at most ``chunk_size`` rows and loss functions without the
+    ``base_sums``/``penalty`` parts go straight to ``loss_fn``.
 
     The full/chunked choice is made in Python on EVERY call from the current memory
     context (each variant is compiled once and cached), so a tighter
@@ -217,25 +236,30 @@ def chunked_loss_fn(
         Maximum number of rows per model evaluation in the chunked variant.
     full_batch_fits : Callable[[int, int], bool] or None, optional
         Called as ``full_batch_fits(n_points, n_params)``; returns ``True`` to
-        evaluate the whole batch at once. If None, ``_full_batch_fits`` is used.
+        evaluate all chunks at once. If None, ``_full_batch_fits`` is used.
 
     Returns
     -------
     Callable
         ``loss_fn`` itself if it has no ``base_sums`` attribute; otherwise a
-        function ``loss(params, x, y)`` that picks the whole-batch or chunked
-        variant on each call.
+        function ``loss(params, x, y)`` that picks the vectorized or
+        checkpointed variant on each call.
     """
     if not hasattr(loss_fn, "base_sums"):
         return loss_fn
-    whole = jax.jit(loss_fn)
-    chunked = _scan_loss(loss_fn, chunk_size)
+    whole = _chunk_local_loss(loss_fn, chunk_size, checkpoint=False)
+    chunked = _chunk_local_loss(loss_fn, chunk_size, checkpoint=True)
+    unbatchable: list[bool] = []  # set once ``vmap`` fails to trace the model
 
     def loss(params, x, y):
-        full = _use_full_batch(
+        if not unbatchable and _use_full_batch(
             loss_fn, chunk_size, x.shape[0], params.shape[0], full_batch_fits
-        )
-        return (whole if full else chunked)(params, x, y)
+        ):
+            try:
+                return whole(params, x, y)
+            except NotImplementedError:
+                unbatchable.append(True)
+        return chunked(params, x, y)
 
     return loss
 
@@ -247,10 +271,10 @@ def lbfgs_step_fns(
 
     Both ``WarmupPhase`` and ``AdaptiveHybridStreamingOptimizer`` build their step
     from this, so the value, gradient and line-search evaluations use the same
-    memory-aware loss (no model call sees more than ``chunk_size`` rows unless the
-    whole batch comfortably fits the memory budget). As in ``chunked_loss_fn`` the
-    choice is re-made on every call (``value_and_grad.decide``; a step decides once and
-    passes ``full=`` to both functions); one compiled pair is cached per choice.
+    memory-aware loss (no model call sees more than ``chunk_size`` rows). As in
+    ``chunked_loss_fn`` the vectorized/checkpointed choice is re-made on every call
+    (``value_and_grad.decide``; a step decides once and passes ``full=`` to both
+    functions); one compiled pair is cached per choice.
 
     Parameters
     ----------
@@ -268,7 +292,7 @@ def lbfgs_step_fns(
     value_and_grad : Callable
         ``value_and_grad(p, x, y, full=None)`` returning the loss value and
         its gradient. It has a ``decide(p, x)`` attribute that returns the
-        whole-batch/chunked choice for one step.
+        vectorized/checkpointed choice for one step.
     update : Callable
         ``update(grads, state, p, value, x, y, full=None)`` returning the
         result of ``optimizer.update``.
@@ -277,7 +301,11 @@ def lbfgs_step_fns(
 
     def pair(full: bool) -> tuple[Callable, Callable]:
         if full not in pairs:
-            eval_loss = loss_fn if full else _scan_loss(loss_fn, chunk_size)
+            eval_loss = (
+                _chunk_local_loss(loss_fn, chunk_size, checkpoint=not full)
+                if hasattr(loss_fn, "base_sums")
+                else loss_fn
+            )
 
             @jax.jit
             def value_and_grad(p, x, y):
@@ -297,16 +325,28 @@ def lbfgs_step_fns(
             pairs[full] = (value_and_grad, update)
         return pairs[full]
 
+    unbatchable: list[bool] = []  # set once ``vmap`` fails to trace the model
+
     def decide(p, x) -> bool:
         """The memory decision for one step: call once, pass as ``full=`` to both."""
-        return _use_full_batch(loss_fn, chunk_size, x.shape[0], p.shape[0], None)
+        return not unbatchable and _use_full_batch(
+            loss_fn, chunk_size, x.shape[0], p.shape[0], None
+        )
+
+    def run(which: int, full: bool, *args):
+        if full and not unbatchable:
+            try:
+                return pair(True)[which](*args)
+            except NotImplementedError:
+                unbatchable.append(True)
+        return pair(False)[which](*args)
 
     def value_and_grad(p, x, y, full: bool | None = None):
-        return pair(decide(p, x) if full is None else full)[0](p, x, y)
+        return run(0, decide(p, x) if full is None else full, p, x, y)
 
     def update(grads, state, p, value, x, y, full: bool | None = None):
-        fns = pair(decide(p, x) if full is None else full)
-        return fns[1](grads, state, p, value, x, y)
+        full = decide(p, x) if full is None else full
+        return run(1, full, grads, state, p, value, x, y)
 
     value_and_grad.decide = decide  # type: ignore[attr-defined]
     return value_and_grad, update
@@ -624,8 +664,10 @@ class WarmupPhase:
         self._lr_mode: str | None = None
         self._clip_count: int = 0
 
-        # Residual weighting state (optional)
+        # Residual weighting state (optional); set_residual_weights() overrides
         self._residual_weights: jnp.ndarray | None = None
+        if config.enable_residual_weighting:
+            self.set_residual_weights(config.residual_weights)
 
     def set_residual_weights(self, weights: jnp.ndarray | None) -> None:
         """Set per-group residual weights for weighted least squares.
@@ -710,6 +752,7 @@ class WarmupPhase:
         """
         # Extract data
         x_data, y_data = data_source
+        reject_complex(xdata=x_data, ydata=y_data, p0=initial_params)
         x_data = jnp.asarray(x_data, dtype=jnp.float64)
         y_data = jnp.asarray(y_data, dtype=jnp.float64)
         validate_phase_data(x_data, y_data)
@@ -1161,7 +1204,7 @@ class WarmupPhase:
             True if line search failed.
         """
         # Denominator of the per-iteration clip / line-search-failure rates.
-        get_defense_telemetry().record_lbfgs_iteration()
+        step_generation = get_defense_telemetry().record_lbfgs_iteration()
 
         # Validate input parameters
         if not self._validate_numerics(params, context="at L-BFGS step input"):
@@ -1226,6 +1269,7 @@ class WarmupPhase:
                 telemetry.record_layer4_clip(
                     original_norm=original_update_norm,
                     max_norm=max_norm,
+                    generation=step_generation,
                 )
 
         new_params = optax.apply_updates(params, updates)

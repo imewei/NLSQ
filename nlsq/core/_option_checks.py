@@ -283,7 +283,7 @@ def validate_tr_solver(tr_solver: Any) -> None:
     ValueError
         If ``tr_solver`` is not one of the accepted values.
     """
-    # "sparse" is set internally after validation; "cg" is a trf.py branch.
+    # "sparse" warns and falls back to an implemented solver; "cg" is a trf.py branch.
     if tr_solver not in (None, "exact", "lsmr", "sparse", "cg"):
         raise ValueError(
             "`tr_solver` must be None, 'exact', 'lsmr', 'sparse' or 'cg', "
@@ -292,7 +292,7 @@ def validate_tr_solver(tr_solver: Any) -> None:
 
 
 def validate_f_scale(f_scale: Any) -> None:
-    """Raise ``ValueError`` unless ``f_scale`` is positive and finite.
+    """Raise ``ValueError`` unless ``f_scale`` is a positive, finite, real scalar.
 
     Parameters
     ----------
@@ -302,12 +302,19 @@ def validate_f_scale(f_scale: Any) -> None:
     Raises
     ------
     ValueError
-        If ``f_scale`` is not finite or is not greater than zero.
+        If ``f_scale`` is complex, holds more or fewer than one value, is not
+        finite or is not greater than zero.
     TypeError
         If ``f_scale`` is not numeric.
     """
-    if not (np.isfinite(f_scale) and f_scale > 0):
-        raise ValueError(f"`f_scale` must be positive and finite, got {f_scale!r}.")
+    if (
+        has_complex(f_scale)  # numpy orders complex scalars, so `> 0` can pass
+        or np.size(f_scale) != 1
+        or not (np.isfinite(f_scale) and f_scale > 0)
+    ):
+        raise ValueError(
+            f"`f_scale` must be a positive and finite real scalar, got {f_scale!r}."
+        )
 
 
 def validate_tolerance(name: str, tol: Any, *, strict: bool = False) -> float:

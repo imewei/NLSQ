@@ -88,7 +88,9 @@ class OptimizationRecovery:
         failure_type : str
             Type of failure ('convergence', 'numerical', 'memory', etc.)
         optimization_state : dict
-            Current state of optimization
+            Current state of optimization. For ``failure_type="numerical"``,
+            NaN/Inf entries of ``params`` / ``x`` / ``p0`` are replaced by 1.0
+            before any retry (the caller's dict is not modified).
         optimization_func : callable
             Function to retry optimization
         **kwargs
@@ -109,6 +111,18 @@ class OptimizationRecovery:
             },
         )
 
+        if failure_type == "numerical":
+            # A NaN/Inf start stays non-finite under any perturbation. Other
+            # failure types keep it, so an invalid user p0 still fails.
+            optimization_state = dict(optimization_state)
+            for key in ("params", "x", "p0"):
+                if optimization_state.get(key) is not None:
+                    value = np.asarray(optimization_state[key])
+                    if value.dtype.kind == "f" and not np.all(np.isfinite(value)):
+                        fixed = np.where(np.isfinite(value), value, 1.0)
+                        # later strategies may forward it as is: keep scalars float
+                        optimization_state[key] = fixed if fixed.ndim else float(fixed)
+
         attempts = 0
         last_error: Exception | None = None
         for retry in range(self.max_retries):
@@ -124,6 +138,19 @@ class OptimizationRecovery:
                         modified_state[k] is v for k, v in optimization_state.items()
                     ):
                         continue
+
+                    # A scalar start reaches the retry as a float, whichever
+                    # strategy proposed the new one.
+                    for key in ("params", "x", "p0"):
+                        old = optimization_state.get(key)
+                        new = modified_state.get(key)
+                        if (
+                            new is not old
+                            and old is not None
+                            and np.ndim(old) == 0
+                            and np.size(new) == 1
+                        ):
+                            modified_state[key] = float(np.asarray(new).item())
 
                     # Retry optimization with modified state
                     attempts += 1
@@ -218,10 +245,12 @@ class OptimizationRecovery:
             bounds = state.get("bounds")
             if bounds is not None and len(bounds) == 2:
                 lower, upper = (
-                    np.broadcast_to(np.asarray(b, dtype=float), np.shape(params))
+                    np.broadcast_to(
+                        np.asarray(b, dtype=float), np.shape(np.atleast_1d(params))
+                    )
                     for b in bounds
-                )
-                perturbed = np.clip(perturbed, lower, upper)
+                )  # 1-D: one-element bounds also fit a scalar start
+                perturbed = np.clip(perturbed, lower, upper).reshape(params.shape)
 
             # Write only keys the state already has: a retry callback taking just
             # `x` would reject an unexpected `params`/`p0` keyword.
@@ -459,7 +488,8 @@ class OptimizationRecovery:
             length (a length that would broadcast differently is rejected).
         expected_shape : tuple, optional
             Shape of the start vector (params > x > p0); a returned parameter
-            field must be 1-D, non-empty and of this shape.
+            field must be 1-D, non-empty and of this shape. A scalar field is
+            accepted when this shape is ``(1,)``.
 
         Returns
         -------
@@ -491,6 +521,8 @@ class OptimizationRecovery:
         ]
         for field in fields:
             params = np.asarray(field, dtype=float)
+            # scalar start, scalar result
+            params = np.atleast_1d(params) if expected_shape == (1,) else params
             if params.ndim != 1 or params.size == 0:
                 return False
             if expected_shape is not None and params.shape != tuple(expected_shape):

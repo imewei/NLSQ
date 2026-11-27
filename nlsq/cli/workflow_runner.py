@@ -37,6 +37,7 @@ from nlsq.cli.errors import (
 from nlsq.cli.model_registry import ModelRegistry, _describe_range, fit_param_range
 from nlsq.cli.result_exporter import ResultExporter
 from nlsq.core._option_checks import coerce_absolute_sigma
+from nlsq.core.problem import rows_used_by_fit
 
 logger = logging.getLogger("nlsq.cli.workflow_runner")
 
@@ -248,7 +249,9 @@ class WorkflowRunner:
         self.last_model = model
 
         # Step 3: Extract fitting parameters
-        p0, bounds, fit_kwargs = self._extract_fit_params(config, xdata, ydata, model)
+        p0, bounds, fit_kwargs = self._extract_fit_params(
+            config, xdata, ydata, model, sigma
+        )
 
         # Step 4: Execute curve fit
         result = self._execute_fit(
@@ -406,6 +409,7 @@ class WorkflowRunner:
         xdata: np.ndarray,
         ydata: np.ndarray,
         model: Any,
+        sigma: np.ndarray | None = None,
     ) -> tuple[np.ndarray | None, tuple | None, dict[str, Any]]:
         """Extract fitting parameters from configuration.
 
@@ -419,6 +423,8 @@ class WorkflowRunner:
             Y data for auto-estimation.
         model : callable
             Model function (may have estimate_p0 method).
+        sigma : ndarray, optional
+            Fit uncertainties; ``sigma=inf`` rows are hidden from the estimator.
 
         Returns
         -------
@@ -450,7 +456,8 @@ class WorkflowRunner:
             # Try to estimate from model's estimate_p0 method
             if hasattr(model, "estimate_p0"):
                 try:
-                    p0 = model.estimate_p0(xdata, ydata)
+                    # zero-weight (sigma=inf) rows must not steer the start
+                    p0 = model.estimate_p0(*rows_used_by_fit(xdata, ydata, sigma))
                     if p0 is not None:
                         p0 = np.asarray(p0)
                 except Exception as e:

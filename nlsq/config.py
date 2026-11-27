@@ -598,8 +598,9 @@ class JAXConfig:
         Returns
         -------
         MemoryConfig
-            Current memory configuration (the innermost ``memory_context``
-            override of the calling context, else the process-wide value)
+            Current memory configuration (the innermost ``memory_context`` /
+            ``large_dataset_context`` override of the calling context, else the
+            process-wide value)
 
         Raises
         ------
@@ -622,8 +623,8 @@ class JAXConfig:
     def set_memory_config(cls, config: MemoryConfig):
         """Set the memory configuration.
 
-        Inside a ``memory_context`` this changes only that context's value;
-        otherwise the process-wide value.
+        Inside a ``memory_context`` or ``large_dataset_context`` this changes
+        only the innermost block's value; otherwise the process-wide value.
 
         Parameters
         ----------
@@ -656,8 +657,8 @@ class JAXConfig:
         -------
         LargeDatasetConfig
             Current large dataset configuration (the innermost
-            ``large_dataset_context`` override of the calling context, else the
-            process-wide value)
+            ``large_dataset_context`` / ``memory_context`` override of the
+            calling context, else the process-wide value)
 
         Raises
         ------
@@ -680,8 +681,8 @@ class JAXConfig:
     def set_large_dataset_config(cls, config: LargeDatasetConfig):
         """Set the large dataset configuration.
 
-        Inside a ``large_dataset_context`` this changes only that context's
-        value; otherwise the process-wide value.
+        Inside a ``large_dataset_context`` or ``memory_context`` this changes
+        only the innermost block's value; otherwise the process-wide value.
 
         Parameters
         ----------
@@ -727,18 +728,14 @@ class JAXConfig:
         """
         cls()  # make sure the process-wide config is initialised
         token = _memory_override.set(copy.deepcopy(memory_config))
-        # configure_for_large_datasets() writes both configs: scope the large-dataset
-        # one to this block too, instead of letting it overwrite the process-wide value.
-        ld_token = (
-            _large_dataset_override.set(cls.get_large_dataset_config())
-            if _large_dataset_override.get() is None
-            else None
-        )
+        # configure_for_large_datasets() writes both configs: every block also takes
+        # its own copy of the large-dataset one, so that write is undone on exit
+        # whether it would have hit the process-wide value or an enclosing context's.
+        ld_token = _large_dataset_override.set(cls.get_large_dataset_config())
         try:
             yield
         finally:
-            if ld_token is not None:
-                _large_dataset_override.reset(ld_token)
+            _large_dataset_override.reset(ld_token)
             _memory_override.reset(token)
 
     @classmethod
@@ -761,9 +758,12 @@ class JAXConfig:
         """
         cls()
         token = _large_dataset_override.set(copy.deepcopy(large_dataset_config))
+        # As in memory_context: this block's own copy of the memory config.
+        mem_token = _memory_override.set(copy.deepcopy(cls.get_memory_config()))
         try:
             yield
         finally:
+            _memory_override.reset(mem_token)
             _large_dataset_override.reset(token)
 
 
@@ -853,10 +853,11 @@ def set_memory_limits(
 
     Notes
     -----
-    Inside a ``memory_context`` the change is context-local (thread / asyncio-task
-    local, via ``contextvars``) and is discarded when the context exits. Plain
-    threads started inside the context do not inherit it; use
-    ``contextvars.copy_context().run`` to propagate it.
+    Inside a ``memory_context`` or ``large_dataset_context`` the change is
+    context-local (thread / asyncio-task local, via ``contextvars``) and is
+    discarded when the innermost block exits. Plain threads started inside the
+    context do not inherit it; use ``contextvars.copy_context().run`` to
+    propagate it.
 
     Examples
     --------
@@ -912,9 +913,10 @@ def configure_for_large_datasets(
     All large datasets use streaming optimization for 100% data utilization.
     Memory fields this call does not take (``safety_factor``,
     ``gpu_memory_fraction``, ``chunk_size_mb``, ...) keep their current values.
-    Inside a ``memory_context`` the change is context-local (thread / asyncio-task
-    local) and is discarded when the context exits; plain threads started there do
-    not inherit it (use ``contextvars.copy_context().run``).
+    Inside a ``memory_context`` or ``large_dataset_context`` the change is
+    context-local (thread / asyncio-task local) and is discarded when the
+    innermost block exits; plain threads started there do not inherit it (use
+    ``contextvars.copy_context().run``).
 
     Examples
     --------
@@ -1078,7 +1080,7 @@ def get_jacobian_mode() -> tuple[str, str]:
         if env_mode in ("auto", "fwd", "rev"):
             return env_mode, "environment variable"
         warnings.warn(
-            f"Invalid NLSQ_JACOBIAN_MODE: {env_mode}. Must be 'auto', 'fwd', or 'rev'. Using auto-default.",
+            f"Invalid NLSQ_JACOBIAN_MODE: {env_mode}. Must be 'auto', 'fwd', or 'rev'. Ignoring it.",
             stacklevel=2,
         )
 

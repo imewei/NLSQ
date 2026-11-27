@@ -484,6 +484,9 @@ class NumericalStabilityGuard:
         ValueError
             If ``J`` is not 2-D.
         """
+        J = jnp.asarray(J)
+        if not jnp.issubdtype(J.dtype, jnp.inexact):
+            J = J.astype(jnp.result_type(J, float))
         if J.ndim != 2:
             raise ValueError(
                 f"Jacobian must be a 2-D (m, n) array, got shape {tuple(J.shape)}"
@@ -820,10 +823,17 @@ class NumericalStabilityGuard:
         Returns
         -------
         H_reg : jnp.ndarray
-            Regularized Hessian
+            Regularized Hessian, in the floating dtype of ``H``; half-precision
+            input (no eigendecomposition) takes the fallback and returns float64
 
         Notes
         -----
+        An eigenvalue floor below the rounding level of the matrix cannot be
+        represented, so a shifted matrix gets the floor
+        ``max(min_eigenvalue, n * eps * max|eigenvalue|)``, with ``eps`` taken
+        from the dtype of ``H``. A matrix whose computed eigenvalues are at
+        least ``min_eigenvalue`` and which Cholesky factors is not shifted.
+
         If the eigendecomposition fails or yields non-finite eigenvalues, a
         warning is issued and ``min_eigenvalue`` is added to the diagonal
         instead; no exception is raised for that case.
@@ -841,16 +851,25 @@ class NumericalStabilityGuard:
             if not bool(jnp.all(jnp.isfinite(eigenvalues))):
                 raise ValueError("Hessian has non-finite eigenvalues")
 
-            if min_eig < min_eigenvalue:
+            rounding = n * float(jnp.finfo(H.dtype).eps)
+            floor = max(min_eigenvalue, rounding * float(jnp.max(jnp.abs(eigenvalues))))
+            # A matrix above min_eigenvalue that Cholesky factors is left alone.
+            if min_eig < min_eigenvalue or (
+                min_eig < floor
+                and not bool(jnp.all(jnp.isfinite(jnp.linalg.cholesky(H))))
+            ):
                 # Add diagonal to ensure positive definiteness
-                shift = min_eigenvalue - min_eig + self.eps
-                H = H + shift * jnp.eye(n)
+                shift = jnp.asarray(floor - min_eig + self.eps, H.dtype)
+                H = H + shift * jnp.eye(n, dtype=H.dtype)
 
         except Exception as e:
             warnings.warn(
                 f"regularize_hessian: eigendecomposition failed ({e}), applying fallback diagonal shift",
             )
-            H = H + min_eigenvalue * jnp.eye(n)
+            # Half precision always lands here (no eigh) and cannot hold the
+            # shift: widen it.
+            dtype = H.dtype if H.dtype.itemsize >= 4 else jnp.float64
+            H = H + min_eigenvalue * jnp.eye(n, dtype=dtype)
 
         return H
 
@@ -1216,8 +1235,16 @@ def check_problem_stability(
         issues.append(("invalid_ydata", "ydata contains NaN or Inf values", "critical"))
         recommendations.append("Remove or interpolate NaN/Inf values in ydata")
 
+    # Statistics use the finite entries (Check 1 reports the others): one NaN
+    # hides a large or zero range, one Inf invents one.
+    x_finite = xdata[np.isfinite(xdata)]
+    y_finite = ydata[np.isfinite(ydata)]
+
     # Check 2: Condition number
-    cond = estimate_condition_number(xdata)
+    # shortcut: N-D xdata is not filtered (needs the points axis).
+    cond = estimate_condition_number(
+        x_finite if xdata.ndim == 1 and x_finite.size else xdata
+    )
     if cond > 1e12:
         issues.append(
             (
@@ -1240,8 +1267,8 @@ def check_problem_stability(
         recommendations.append("Consider rescaling xdata")
 
     # Check 3: Data range issues
-    x_range = np.ptp(xdata)
-    y_range = np.ptp(ydata)
+    x_range = np.ptp(x_finite) if x_finite.size else np.nan
+    y_range = np.ptp(y_finite) if y_finite.size else np.nan
 
     if x_range == 0:
         issues.append(("constant_xdata", "xdata has zero range", "critical"))
@@ -1403,12 +1430,15 @@ def apply_automatic_fixes(
     # Fix 1: Rescale xdata if ill-conditioned or large range (only if rescale_data=True)
     if rescale_data:
         cond = stability_report["condition_number"]
-        x_range = np.ptp(xdata)
+        # Ranges over the finite entries: one NaN/Inf must not disable rescaling.
+        x_finite = xdata[np.isfinite(xdata)]
+        x_min, x_max = (
+            (np.min(x_finite), np.max(x_finite)) if x_finite.size else (0.0, 0.0)
+        )
+        x_range = x_max - x_min
 
         if cond > 1e10 or x_range > 1e4:
             # Normalize to [0, 1]
-            x_min = np.min(xdata)
-            x_max = np.max(xdata)
             # Check for finite range to avoid division warnings with inf data
             if x_range > 0 and np.isfinite(x_range):
                 xdata = (xdata - x_min) / x_range
@@ -1419,11 +1449,13 @@ def apply_automatic_fixes(
                 )
 
         # Fix 2: Rescale ydata if large range
-        y_range = np.ptp(ydata)
+        y_finite = ydata[np.isfinite(ydata)]
+        y_min, y_max = (
+            (np.min(y_finite), np.max(y_finite)) if y_finite.size else (0.0, 0.0)
+        )
+        y_range = y_max - y_min
         if y_range > 1e4 and np.isfinite(y_range):
             # Normalize to similar scale as x
-            y_min = np.min(ydata)
-            y_max = np.max(ydata)
             ydata = (ydata - y_min) / y_range
             fix_info["y_scale"] = y_range
             fix_info["y_offset"] = y_min
@@ -1458,7 +1490,7 @@ def apply_automatic_fixes(
         # Normalize each parameter independently to order of magnitude 1
         p0_fixed = np.copy(p0)
         for i in range(len(p0_fixed)):
-            if abs(p0_fixed[i]) > 0:
+            if np.isfinite(p0_fixed[i]) and p0_fixed[i] != 0:
                 # Get order of magnitude
                 order = 10 ** np.floor(np.log10(abs(p0_fixed[i])))
                 p0_fixed[i] = p0_fixed[i] / order

@@ -13,6 +13,7 @@ replayable chunk factory; :class:`NormalEquations` bundles the kernel and the pa
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Callable, Iterator
 from typing import Any, NamedTuple, TypeGuard
 
@@ -21,6 +22,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from nlsq.config import JAXConfig
+from nlsq.core._option_checks import has_complex
 
 _jax_config = JAXConfig()  # enables jax_enable_x64, as every nlsq module does
 
@@ -247,13 +249,13 @@ def _source_len(a: Any) -> int:
     return int(a.shape[0]) if hasattr(a, "shape") else len(a)
 
 
-def _block(a: Any, s: int, e: int) -> Any:
+def _block(a: Any, s: int, e: int, name: str = "xdata") -> Any:
     """Float64 slice ``a[s:e]``: a host view if already float64, on device for JAX.
 
     Callers keep ``e <= len(a)``: a strict array-like may raise on a slice past the end.
     A 0-d ``a`` (scalar sigma) is returned whole, never broadcast to ``e - s`` rows.
     """
-    return _as64(a if _is_scalar(a) else a[s:e])
+    return _as64(a if _is_scalar(a) else a[s:e], name)
 
 
 def _is_scalar(a: Any) -> bool:
@@ -295,8 +297,8 @@ def iter_blocks(
     Raises
     ------
     ValueError
-        If ``y`` or ``sigma`` has a different length from ``x``, or a slice
-        returns a different number of rows than requested.
+        If ``y`` or ``sigma`` has a different length from ``x``, a slice
+        returns a different number of rows than requested, or a slice is complex.
     """
     n = _source_len(source_x)
     for name, a in (("y", source_y), ("sigma", source_sigma)):
@@ -309,8 +311,8 @@ def iter_blocks(
     full = jnp.ones(chunk, dtype=bool)
     for s in range(0, n, chunk):
         e = min(s + chunk, n)
-        xc, yc = _block(source_x, s, e), _block(source_y, s, e)
-        sc = None if source_sigma is None else _block(source_sigma, s, e)
+        xc, yc = _block(source_x, s, e), _block(source_y, s, e, "ydata")
+        sc = None if source_sigma is None else _block(source_sigma, s, e, "sigma")
         m = xc.shape[0]
         got = {"x": m, "y": yc.shape[0]} | (
             {} if sc is None or sc.ndim == 0 else {"sigma": sc.shape[0]}
@@ -342,8 +344,40 @@ def _padded(xc: Any, yc: Any, sc: Any, chunk: int) -> tuple[Any, Any, Any, jax.A
     )
 
 
-def _as64(a: Any) -> Any:
+def _require_real(a: Any, name: str) -> None:
+    """The real-only rule of ``curve_fit``: a float cast drops the imaginary part."""
+    if has_complex(a):
+        raise ValueError(
+            f"`{name}` must be real-valued; complex input is not supported."
+        )
+
+
+def as_real_p0(p0: Any) -> np.ndarray:
+    """``p0`` as a float64 array, rejecting complex values before the cast.
+
+    Parameters
+    ----------
+    p0 : array_like
+        Initial parameter guess.
+
+    Returns
+    -------
+    np.ndarray
+        ``p0`` as float64.
+
+    Raises
+    ------
+    TypeError
+        If ``p0`` holds complex values (the type a complex list always raised).
+    """
+    if has_complex(p0):
+        raise TypeError("`p0` must be real-valued; complex input is not supported.")
+    return np.asarray(p0, dtype=np.float64)
+
+
+def _as64(a: Any, name: str) -> Any:
     """Float64 block: on device for a JAX array, else a host array (a view if float64)."""
+    _require_real(a, name)
     if isinstance(a, jax.Array):
         return jnp.asarray(a, dtype=jnp.float64)
     return np.asarray(a, dtype=np.float64)
@@ -370,6 +404,29 @@ def is_chunk_factory(
 _END = object()  # end of a factory pass; a yielded None is a bad block, not the end
 
 
+@contextlib.contextmanager
+def closing_on_error(source: Any) -> Iterator[None]:
+    """Close a :class:`FactorySource`'s open iterators if the block raises.
+
+    Parameters
+    ----------
+    source : tuple or FactorySource
+        The data source of the guarded code; anything but a
+        :class:`FactorySource` is left alone.
+
+    Yields
+    ------
+    None
+        Control to the guarded block.
+    """
+    try:
+        yield
+    except BaseException:
+        if isinstance(source, FactorySource):
+            source.close()
+        raise
+
+
 class FactorySource:
     """A replayable chunk factory ``factory(chunk) -> Iterator[(x, y) | (x, y, sigma)]``
     as a :func:`run_pass` source.
@@ -385,7 +442,10 @@ class FactorySource:
     ``sigma`` may instead be a scalar). Short blocks
     are padded to ``chunk`` and masked, so every block has the compiled shape. At the end
     of every pass the point count is checked against ``n`` (``n_points`` or the count of
-    pass 1): a factory that replays different data raises ``ValueError``.
+    pass 1): a factory that replays different data raises ``ValueError``. Each pass's
+    iterator is closed (if it has ``close()``) once exhausted, before the next call:
+    return a fresh iterator or a re-iterable container each time, never one rewound
+    self-iterator whose ``close()`` makes it unreadable.
     """
 
     def __init__(self, factory: Callable[[int], Any], chunk: int, n: int | None):
@@ -394,28 +454,33 @@ class FactorySource:
         self.passes = 0
         self._pending: Iterator[Any] | None = iter(factory(chunk))
         self._active: Iterator[Any] | None = None  # the pass being read, if any
-        first = next(self._pending, _END)
-        if first is _END:
-            raise ValueError("chunk factory yielded no blocks")
-        self.weighted = isinstance(first, tuple) and len(first) == 3
-        self._head: list[tuple[Any, ...]] = [self._check(first, keep=True)]
-        seen = self._head[0][0].shape[0]
-        while seen < 2:  # a 1-point probe cannot see a non-pointwise model
-            item = next(self._pending, _END)
-            if item is _END:  # < 2 points in all: the fit raises after pass 1
-                break
-            self._head.append(self._check(item, keep=True))
-            seen += self._head[-1][0].shape[0]
-        xs = [b[0] for b in self._head]
-        self.first_x: Any = (
-            xs[0]
-            if len(xs) == 1
-            else jnp.concatenate([jnp.asarray(a) for a in xs])[: max(chunk, 2)]
-        )
+        with closing_on_error(self):  # the caller never gets a half-built source
+            first = next(self._pending, _END)
+            if first is _END:
+                raise ValueError("chunk factory yielded no blocks")
+            self.weighted = isinstance(first, tuple) and len(first) == 3
+            self._head: list[tuple[Any, ...]] = [self._check(first, keep=True)]
+            seen = self._head[0][0].shape[0]
+            while seen < 2:  # a 1-point probe cannot see a non-pointwise model
+                item = next(self._pending, _END)
+                if item is _END:  # < 2 points in all: the fit raises after pass 1
+                    break
+                self._head.append(self._check(item, keep=True))
+                seen += self._head[-1][0].shape[0]
+            xs = [b[0] for b in self._head]
+            self.first_x: Any = (
+                xs[0]
+                if len(xs) == 1
+                else jnp.concatenate([jnp.asarray(a) for a in xs])[: max(chunk, 2)]
+            )
 
     def close(self) -> None:
-        """Close the factory's open iterators (an aborted fit would otherwise leave
-        e.g. a file handle held by the generator alive through the traceback)."""
+        """Close the factory's open iterators: at the end of each pass, and when a fit
+        aborts (the traceback would otherwise keep e.g. a generator's file handle).
+
+        Only what ``iter(factory(chunk))`` returned is closed, so a re-iterable
+        container the factory hands out on every call is left open.
+        """
         for it in (self._pending, self._active):
             if it is not None and hasattr(it, "close"):
                 it.close()
@@ -433,7 +498,10 @@ class FactorySource:
                 f"chunk factory block has {len(item)} parts; every block must have the "
                 f"same parts as the first ({3 if self.weighted else 2})"
             )
-        parts = tuple(_as64(a) for a in item)
+        parts = tuple(
+            _as64(a, name)
+            for name, a in zip(("xdata", "ydata", "sigma"), item, strict=False)
+        )
         if keep:  # a buffer-reusing factory would overwrite a retained view
             parts = tuple(
                 np.array(a) if isinstance(a, np.ndarray) else a for a in parts
@@ -484,6 +552,7 @@ class FactorySource:
             else:
                 item = next(items, _END)
                 if item is _END:
+                    self.close()  # before the next factory call opens another one
                     break
                 parts = self._check(item)
             xc, yc = parts[0], parts[1]
@@ -576,22 +645,23 @@ def run_pass(
         if isinstance(source, FactorySource)
         else iter_blocks(*source, chunk)
     )
-    for xc, yc, sc, mask in blocks:
-        out = stats(th, xc, yc, mask) if sc is None else stats(th, xc, yc, sc, mask)
-        acc = (
-            out
-            if acc is None
-            else (
-                *(a + b for a, b in zip(acc[:3], out[:3], strict=True)),
-                *(jnp.maximum(a, b) for a, b in zip(acc[3:], out[3:], strict=True)),
+    with closing_on_error(source):
+        for xc, yc, sc, mask in blocks:
+            out = stats(th, xc, yc, mask) if sc is None else stats(th, xc, yc, sc, mask)
+            acc = (
+                out
+                if acc is None
+                else (
+                    *(a + b for a, b in zip(acc[:3], out[:3], strict=True)),
+                    *(jnp.maximum(a, b) for a, b in zip(acc[3:], out[3:], strict=True)),
+                )
             )
-        )
-        count = count + jnp.sum(mask)
-        if check_finite:
-            finite = finite & _block_finite(xc, yc)
-        if check_sigma and sc is not None:
-            f_ok, nz_ok = _sigma_ok(sc)
-            s_fin, s_nz = s_fin & f_ok, s_nz & nz_ok
+            count = count + jnp.sum(mask)
+            if check_finite:
+                finite = finite & _block_finite(xc, yc)
+            if check_sigma and sc is not None:
+                f_ok, nz_ok = _sigma_ok(sc)
+                s_fin, s_nz = s_fin & f_ok, s_nz & nz_ok
     if acc is None:
         raise ValueError("x and y must be non-empty")
     c, g, H, ok, n_seen, sf, sp, *rel = jax.device_get(

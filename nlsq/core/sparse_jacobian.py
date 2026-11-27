@@ -15,6 +15,7 @@ import numpy as np
 from scipy.sparse import coo_matrix, csr_matrix
 
 from nlsq.constants import FINITE_DIFF_REL_STEP
+from nlsq.core._option_checks import has_complex
 from nlsq.utils.logging import get_logger
 
 if TYPE_CHECKING:
@@ -75,7 +76,7 @@ def _autodiff_jacobian(
 
 def _reject_complex(what: str, arr: Any) -> None:
     """Raise for complex data: the sparse paths use real transposes (real-only rule)."""
-    if np.iscomplexobj(arr):
+    if has_complex(arr):  # also an object array boxing a complex scalar
         raise ValueError(f"complex {what} is not supported (real-valued fits only)")
 
 
@@ -163,13 +164,15 @@ class SparseJacobianComputer:
         TypeError
             If ``n_samples`` is not an integer.
         ValueError
-            If ``n_samples`` is negative; if ``xdata_sample`` mixes scalars and
+            If ``x0`` is complex; if ``n_samples`` is negative; if
+            ``xdata_sample`` mixes scalars and
             sequences or holds coordinate arrays of unequal length; if the
             model output at ``x0`` or after perturbing a parameter is not
             finite; or if the model output length differs from the number of
             sampled points (for example a model that uses closure-captured
             data instead of ``xdata``).
         """
+        _reject_complex("x0", x0)
         # Integer p0 would make `.at[i].add(1e-8 * ...)` truncate to a zero step.
         x0 = np.asarray(x0, dtype=np.float64)
         n_params = len(x0)
@@ -303,7 +306,8 @@ class SparseJacobianComputer:
         TypeError
             If ``chunk_size`` is not an integer.
         ValueError
-            If ``chunk_size`` is less than 1; if ``data_mask`` or ``xdata``
+            If ``x`` is complex; if ``chunk_size`` is less than 1; if
+            ``data_mask`` or ``xdata``
             does not have the same number of points as ``ydata``; if
             ``jac_func`` is not callable and ``func`` is None; if a Jacobian
             chunk is complex or does not have shape
@@ -312,6 +316,7 @@ class SparseJacobianComputer:
             length).
         """
         chunk_size = _check_positive_int("chunk_size", chunk_size)
+        _reject_complex("x", x)
         xdata = _normalize_xdata(xdata)
         n_data = len(ydata)
         n_params = len(x)
@@ -470,7 +475,14 @@ class SparseJacobianComputer:
         -------
         J : np.ndarray
             Dense Jacobian matrix for chunk
+
+        Raises
+        ------
+        ValueError
+            If ``x``, the model output or its derivative is complex, or if the
+            model output length differs from ``ydata``.
         """
+        _reject_complex("x", x)
         x = np.asarray(x, dtype=np.float64)  # integer x would zero the step
         n_data = len(ydata)
         n_params = len(x)

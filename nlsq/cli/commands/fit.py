@@ -161,6 +161,7 @@ def run_fit(
             )
         config["export"] = config.get("export") or {}
         config["export"]["results_file"] = output_override
+        config["export"]["skip_file_on_stdout"] = False  # an explicit file is written
 
     # Apply style override
     if style_override is not None:
@@ -173,7 +174,8 @@ def run_fit(
     if stdout:
         config["export"] = config.get("export") or {}
         config["export"]["stdout"] = True
-        config["export"]["skip_file_on_stdout"] = True
+        if output_override is None:
+            config["export"]["skip_file_on_stdout"] = True
 
     if not config.get("export"):
         raise ConfigError(
@@ -242,7 +244,7 @@ def run_fit(
             _model_cfg["path"] = str(_beside)
 
     vis_config = config.get("visualization") or {}
-    if "formats" in vis_config:
+    if vis_config.get("formats") is not None:  # a bare `formats:` is the default
         vis_config["formats"] = normalize_formats(vis_config["formats"])
     if cfg_get(vis_config, "enabled", False):
         check_filename_prefix(cfg_get(vis_config, "filename_prefix", "fit"))

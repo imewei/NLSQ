@@ -169,7 +169,7 @@ REMOVED_PRESETS: dict[str, str] = {
         "Use workflow='auto_global' with extended CMA-ES config:\n"
         "    from nlsq.global_optimization import CMAESConfig\n"
         "    fit(model, x, y, workflow='auto_global', bounds=bounds, "
-        "cmaes_config=CMAESConfig(n_generations=200))"
+        "cmaes_config=CMAESConfig(max_generations=200))"
     ),
     "global_auto": (
         "Use workflow='auto_global' instead:\n"
@@ -296,7 +296,9 @@ def fit(  # noqa: C901
     p0 : array_like, optional
         Initial parameter guess.
     sigma : array_like, optional
-        Uncertainties in ydata for weighted fitting.
+        Uncertainties in ydata for weighted fitting. Where a route accepts a
+        2-D covariance matrix, only its lower triangle is read (symmetry is not
+        checked).
     absolute_sigma : bool, optional
         Whether sigma represents absolute uncertainties.
     check_finite : bool, optional
@@ -345,7 +347,9 @@ def fit(  # noqa: C901
     Raises
     ------
     ValueError
-        If workflow name is invalid or goal string is not recognized.
+        If workflow name is invalid or goal string is not recognized, or if the
+        hybrid streaming route is given ``compute_covariance=False``,
+        ``full_output``, ``return_eval`` or ``timeit``.
 
     Examples
     --------
@@ -686,21 +690,9 @@ def _fit_with_config(
         # silently returning a non-robust fit.
         _reject_options_ignored_by_hybrid(
             kwargs,
-            user_kwargs & {"f_scale", "max_nfev", "ftol", "xtol", "x_scale", "jac"},
+            (user_kwargs & {"f_scale", "max_nfev", "ftol", "xtol", "x_scale", "jac"})
+            | ({"multistart"} if kwargs.get("multistart") else set()),
         )
-
-        # Like method="hybrid_streaming": the engine always computes pcov and
-        # returns a CurveFitResult, so these cannot be honoured; fail loudly.
-        if kwargs.get("compute_covariance", True) is False:
-            raise ValueError(
-                "compute_covariance=False is not supported by the hybrid "
-                "streaming workflow (the engine always computes the covariance)."
-            )
-        if kwargs.get("full_output"):
-            raise ValueError(
-                "full_output=True is not supported by the hybrid streaming "
-                "workflow; fit() returns a CurveFitResult."
-            )
 
         # Prepare p0
         if p0 is None or _is_auto_p0(p0):
@@ -764,6 +756,13 @@ def _fit_with_config(
         large_strategy = build_large_strategy(
             "chunked", config, memory_limit_gb=config.memory_limit_gb
         )
+        # The chunk combiner weights by the per-chunk covariances: they are
+        # always computed, and only the returned result drops pcov.
+        compute_covariance = kwargs.pop("compute_covariance", True)
+        CurveFit._warn_unsupported_args(
+            "The chunked workflow",
+            compute_diagnostics=bool(kwargs.pop("compute_diagnostics", False)),
+        )
         result = large_strategy.fit(
             f,
             xdata,
@@ -777,8 +776,15 @@ def _fit_with_config(
             **kwargs,
         )
 
-        # Ensure we have a CurveFitResult
+        # re-raises the ValueError for sigma rows the fit could not use
         x_fit, y_fit, s_fit = _rows_actually_fit(xdata, ydata, sigma, kwargs)
+        # the chunk engine reports hard failures as success=False with popt=p0
+        if not result.get("success", True) and not result.get("nonconverged", False):
+            raise RuntimeError(
+                f"chunked fit failed: {result.get('message', 'unknown error')}",
+            )
+
+        # Ensure we have a CurveFitResult
         if not isinstance(result, CurveFitResult):
             # Convert from dict or OptimizeResult
             result = CurveFitResult(result)
@@ -786,6 +792,8 @@ def _fit_with_config(
             result["xdata"] = x_fit
             result["ydata"] = y_fit
         _store_sigma(result, s_fit, absolute_sigma)
+        if not compute_covariance:
+            result["pcov"] = None
 
         return result
 
@@ -1530,6 +1538,12 @@ def _fit_global_multistart(
         large_strategy = build_large_strategy(
             "chunked", config, memory_limit_gb=config.memory_limit_gb
         )
+        # As in _fit_with_config: the chunk combiner needs per-chunk covariances.
+        compute_covariance = kwargs.pop("compute_covariance", True)
+        CurveFit._warn_unsupported_args(
+            "The chunked workflow",
+            compute_diagnostics=bool(kwargs.pop("compute_diagnostics", False)),
+        )
         result = large_strategy.fit(
             f,
             xdata,
@@ -1560,6 +1574,8 @@ def _fit_global_multistart(
             result["xdata"] = x_fit
             result["ydata"] = y_fit
         _store_sigma(result, s_fit, absolute_sigma)
+        if not compute_covariance:
+            result["pcov"] = None
         return result
     # Streaming with multi-start (FR-004)
     from nlsq.streaming.hybrid_config import HybridStreamingConfig
@@ -1850,13 +1866,16 @@ def _apply_auto_bounds(
             "not support; use method='trf', or set auto_bounds=False."
         )
 
-    # data_mask-excluded and (nan_policy='omit') non-finite rows are dropped
-    # from the fit later; inference must not see them.
+    # data_mask-excluded, zero-weight (sigma=inf) and (nan_policy='omit')
+    # non-finite rows do not contribute to the fit; inference must not see them.
+    sigma = kwargs.get("sigma")
     if kwargs.get("data_mask") is not None:
-        xdata, ydata, _ = _apply_data_mask_points_last(
-            xdata, ydata, None, kwargs["data_mask"]
+        xdata, ydata, sigma = _apply_data_mask_points_last(
+            xdata, ydata, sigma, kwargs["data_mask"]
         )
-    xdata, ydata = finite_rows(xdata, ydata)
+    xdata, ydata = finite_rows(
+        *rows_used_by_fit(xdata, ydata, sigma, nan_policy=kwargs.get("nan_policy"))
+    )
 
     if p0 is None or _is_auto_p0(p0):
         from nlsq.precision.parameter_estimation import estimate_initial_parameters
@@ -2021,6 +2040,23 @@ def _auto_bounds_cost(
     return cost if np.isfinite(cost) else np.inf
 
 
+def _stopped_by_callback(result: Any, flags: dict[str, Any]) -> bool:
+    """Whether a ``curve_fit`` return reports a callback stop (status -2).
+
+    ``full_output`` tuples carry only the termination message; a ``return_eval``
+    tuple carries neither, so pass its recorded result object instead.
+    """
+    from nlsq.core.least_squares import TERMINATION_MESSAGES
+    from nlsq.stability.fallback import _tuple_kind
+
+    kind = _tuple_kind(result, flags)
+    if kind == "full":
+        return result[3] == TERMINATION_MESSAGES[-2]
+    if kind == "timeit":
+        result = result[2]
+    return getattr(result, "status", None) == -2
+
+
 def _curve_fit_with_auto_bounds(
     run: Callable[..., Any],
     f: ModelFunction,
@@ -2036,7 +2072,8 @@ def _curve_fit_with_auto_bounds(
     parameter sits on a bound that was *inferred* (not set by the caller), refit
     once with that side relaxed to the caller's bound, starting from the result;
     the refit is kept (with an OptimizeWarning) only if it converges at least
-    as well and its loss-aware cost is lower.
+    as well and its loss-aware cost is lower. A first fit stopped by the
+    caller's callback is returned as it is (with an OptimizeWarning).
     The guard works on every route (multistart, fallback, CMA-ES, ...). Every
     attempt runs with the caller's output flags (``full_output``,
     ``return_eval``, ``timeit``), so the chosen attempt's return is handed back
@@ -2080,6 +2117,18 @@ def _curve_fit_with_auto_bounds(
         at_ub = np.isinf(user_ub) & np.isfinite(ub)
         at_ub &= ub - popt <= 1e-6 * np.maximum(1.0, np.abs(ub))
         if at_lb.any() or at_ub.any():
+            rec = records.get(id(result))
+            if _stopped_by_callback(*((result, flags) if rec is None else (rec, {}))):
+                import warnings
+
+                warnings.warn(
+                    f"auto_bounds: parameter(s) {np.flatnonzero(at_lb | at_ub).tolist()} "
+                    "are on an inferred bound but the callback stopped the fit, so "
+                    "there is no relaxed refit. Pass explicit bounds to override.",
+                    OptimizeWarning,
+                    stacklevel=3,
+                )
+                return result
             relaxed = {
                 "bounds": (np.where(at_lb, user_lb, lb), np.where(at_ub, user_ub, ub)),
                 "p0": popt,
@@ -2253,8 +2302,14 @@ def _apply_stability_checks(
             # skipped, since it is now a no-op rather than a silent-but-wrong
             # transform.
             cond = stability_report["condition_number"]
-            x_range = np.ptp(np.asarray(xdata)) if np.size(xdata) else 0
-            y_range = np.ptp(np.asarray(ydata)) if np.size(ydata) else 0
+            # Over the finite entries, as in apply_automatic_fixes: np.ptp
+            # would give NaN/Inf for data with a NaN/Inf entry.
+            x_range, y_range = (
+                np.ptp(finite) if finite.size else 0
+                for finite in (
+                    a[np.isfinite(a)] for a in map(np.asarray, (xdata, ydata))
+                )
+            )
             would_rescale_data = (
                 (cond is not None and cond > 1e10) or x_range > 1e4 or y_range > 1e4
             )
@@ -2296,8 +2351,21 @@ def _reject_options_ignored_by_hybrid(
 
     It minimizes plain least squares over every row, so a robust loss,
     ``data_mask`` and ``nan_policy='omit'`` would otherwise be silently dropped;
-    ``ignored`` option names (tolerances etc.) only warn.
+    so would the output options, because the engine always computes pcov and
+    these routes return a CurveFitResult. ``ignored`` option names (tolerances
+    etc.) only warn.
     """
+    if not kwargs.get("compute_covariance", True):
+        raise ValueError(
+            "compute_covariance=False is not supported by the hybrid "
+            "streaming workflow (the engine always computes the covariance)."
+        )
+    for flag in ("full_output", "return_eval", "timeit"):
+        if kwargs.get(flag):
+            raise ValueError(
+                f"{flag}=True is not supported by the hybrid streaming "
+                "workflow; fit() returns a CurveFitResult."
+            )
     if kwargs.get("loss", "linear") != "linear":
         raise ValueError(
             "The hybrid streaming workflow does not support robust loss "
@@ -2310,6 +2378,12 @@ def _reject_options_ignored_by_hybrid(
             "The hybrid streaming workflow does not support data_mask or "
             "nan_policy='omit'; filter the data before calling fit()."
         )
+    # options other routes implement; a truthy one here would be dropped silently
+    ignored = set(ignored) | {
+        name
+        for name in ("auto_bounds", "compute_diagnostics", "fallback", "stability")
+        if kwargs.get(name)
+    }
     if ignored:
         warnings.warn(
             f"The hybrid streaming workflow ignores {sorted(ignored)}; configure "
@@ -2897,9 +2971,8 @@ def _apply_output_flags(
         mask = kwargs.get("data_mask")
         use_full = mask is not None or x_fit is None
         feval = np.asarray(f(jnp.asarray(xdata if use_full else x_fit), *popt))
-        if (
-            feval.ndim == 0
-        ):  # a scalar model output is broadcast over the rows, as in CurveFit
+        # a scalar or (1,) model output is broadcast over the rows, as in CurveFit
+        if feval.shape in ((), (1,)):
             y_fit = result.get("ydata")
             # the rows f is evaluated over: those of xdata (already nan-omitted by
             # the caller) when a mask asked for all rows, else the fitted rows
@@ -3272,6 +3345,11 @@ def curve_fit(
         The independent variable where the data is measured.
     ydata : array_like
         The dependent data, nominally ``f(xdata, *popt)``.
+    sigma : array_like, optional
+        Uncertainties in ``ydata``: a scalar or 1-D standard deviations, or a
+        2-D covariance matrix, which must be symmetric. As in
+        ``scipy.optimize.curve_fit``, only the lower triangle of a 2-D `sigma`
+        is read and symmetry is not checked.
     auto_bounds : bool, optional
         Enable automatic parameter bounds inference from data characteristics.
         When True, reasonable bounds are inferred based on:
@@ -3401,7 +3479,9 @@ def curve_fit(
         - 'lm': alias for unbounded problems; runs the same trust-region
           solver as 'trf'.
         - 'hybrid_streaming': Adaptive hybrid streaming optimizer; ``xdata``
-          is taken as ``(n_points, n_features)``.
+          is taken as ``(n_points, n_features)``. The model must be pointwise
+          (each output depends only on its own row), because the solver
+          evaluates it in chunks while result properties use all rows.
         - None: Default behavior (TRF with optional multi-start if enabled).
 
         Default: None.
@@ -5290,7 +5370,9 @@ class CurveFit:
             ``chisq = sum((r / sigma) ** 2)``.
             - A 2-D `sigma` should contain the covariance matrix of
             errors in `ydata`. In this case, the optimized function is
-            ``chisq = r.T @ inv(sigma) @ r``.
+            ``chisq = r.T @ inv(sigma) @ r``. The matrix must be symmetric: as
+            in SciPy, only its lower triangle is read and symmetry is not
+            checked.
             .. versionadded:: 0.19
 
             None (default) is equivalent of 1-D `sigma` filled with ones.
@@ -5326,7 +5408,8 @@ class CurveFit:
             - 'trf' (default): Trust Region Reflective
             - 'lm': accepted for SciPy compatibility (unbounded problems only);
               currently runs the same trust-region solver as 'trf'
-            - 'hybrid_streaming': Adaptive Hybrid Streaming Optimizer (for large datasets)
+            - 'hybrid_streaming': Adaptive Hybrid Streaming Optimizer (for
+              large datasets; pointwise models only)
             - 'auto': Memory-based automatic selection (streaming/chunked/standard)
 
             If None, auto-selects 'trf'.

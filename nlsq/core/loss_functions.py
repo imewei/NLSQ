@@ -103,23 +103,37 @@ def _arctan2(z):
     return 1 / t, -2 * (z / t) / t  # z / t first: t**2 overflows for huge z
 
 
+def _widen(x):
+    # float16 / bfloat16 cannot hold 256**2 or a long rho sum accurately: use float32
+    narrow = getattr(x, "dtype", None) in (jnp.float16, jnp.bfloat16)
+    return x.astype(jnp.float32) if narrow else x
+
+
 @jit
 def _zscale(f, f_scale):
-    return (f / f_scale) ** 2
+    # the scale too: int residuals over a float16 scale would give a float16 z
+    return (_widen(f) / _widen(f_scale)) ** 2
+
+
+def _working_scale(f_scale, rho0):
+    # square in rho's (widened) floating dtype: int16 256**2 overflows to 0
+    return jnp.asarray(f_scale, dtype=jnp.result_type(_widen(rho0), float))
 
 
 @jit
 def _calculate_cost(f_scale, rho, data_mask):
     # data_mask=None (the public default) means every point counts
-    cost_array = rho[0] if data_mask is None else jnp.where(data_mask, rho[0], 0)
-    return 0.5 * f_scale**2 * jnp.sum(cost_array)
+    rho0 = _widen(rho[0])  # a custom loss may return a narrow float
+    cost_array = rho0 if data_mask is None else jnp.where(data_mask, rho0, 0)
+    return 0.5 * _working_scale(f_scale, rho0) ** 2 * jnp.sum(cost_array)
 
 
 @jit
 def _scale_rhos(rho, f_scale):
-    rho0 = rho[0] * f_scale**2
+    scale_sq = _working_scale(f_scale, rho[0]) ** 2
+    rho0 = rho[0] * scale_sq
     rho1 = rho[1]
-    rho2 = rho[2] / f_scale**2
+    rho2 = rho[2] / scale_sq
     return _stack_rhos(rho0, rho1, rho2)
 
 

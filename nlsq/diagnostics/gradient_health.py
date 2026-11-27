@@ -134,6 +134,7 @@ class GradientMonitor:
 
     __slots__ = (
         "_cost_history",
+        "_finite_run",
         "_gradient_norm_history",
         "_has_numerical_issues",
         "_imbalance_argmax",
@@ -184,10 +185,11 @@ class GradientMonitor:
         self._initial_scaled_norm: float = 0.0
 
         # Tracking variables
-        self._last_gradient_norm: float = 0.0
+        self._last_gradient_norm: float = float("nan")
         self._has_numerical_issues: bool = False
         self._n_params: int = 0
         self._norm_sum: float = 0.0  # all-iteration sum (the history is windowed)
+        self._finite_run: int = 0  # consecutive finite observations, latest last
         self._max_imbalance_ratio: float = 1.0
         # Parameters (min, max of |g*p|) at the iteration that set the ratio.
         self._imbalance_argmin: int | None = None
@@ -223,6 +225,10 @@ class GradientMonitor:
 
         Notes
         -----
+        A gradient containing NaN or Inf is counted in ``iteration_count`` and
+        reported as GRAD-005; it is left out of the norms, the cost history and
+        the per-parameter statistics.
+
         This method uses Welford's online algorithm to update running statistics
         for per-parameter gradient magnitudes. This allows computing mean and
         variance without storing individual values, achieving O(1) memory per
@@ -239,7 +245,7 @@ class GradientMonitor:
             gradient.dtype.kind == "f" and gradient.dtype.itemsize < 8
         ):
             # np.abs(INT_MIN) wraps negative in the integer dtype; a float32 norm
-            # overflows at 1e19 and cannot hold the 1e100 non-finite sentinel.
+            # overflows at 1e19.
             gradient = gradient.astype(np.float64)
 
         if gradient.size == 0:
@@ -251,9 +257,6 @@ class GradientMonitor:
 
         # Check for numerical issues (the flag is set only after validation below)
         nonfinite = bool(np.any(np.isnan(gradient)) or np.any(np.isinf(gradient)))
-        if nonfinite:
-            # Replace non-finite values with safe large values (avoid overflow in Welford's)
-            gradient = np.nan_to_num(gradient, nan=0.0, posinf=1e100, neginf=-1e100)
 
         if self._n_params and gradient.shape != (self._n_params,):
             raise ValueError(
@@ -267,8 +270,6 @@ class GradientMonitor:
                 f"params shape {np.shape(params)} does not match gradient shape "
                 f"{gradient.shape}"
             )
-        if nonfinite:
-            self._has_numerical_issues = True
         self.iteration_count += 1
         n_params = len(gradient)
 
@@ -277,18 +278,26 @@ class GradientMonitor:
             self._n_params = n_params
             self._param_means = np.zeros(n_params)
             self._param_m2 = np.zeros(n_params)
-            self._initial_cost = cost
+
+        if nonfinite:
+            # No magnitude to measure: a stand-in value would fake vanishing,
+            # imbalanced or stagnating gradients.
+            self._has_numerical_issues = True
+            self._finite_run = 0
+            return
 
         # Compute gradient norm
         gradient_norm = float(np.linalg.norm(gradient))
         self._gradient_norm_history.append(gradient_norm)
         self._norm_sum += gradient_norm
+        self._finite_run += 1
         self._cost_history.append(cost)
         self._last_gradient_norm = gradient_norm
 
-        # Store initial gradient norm
-        if self.iteration_count == 1:
+        # Baselines come from the first finite observation
+        if self._param_count == 0:
             self._initial_gradient_norm = gradient_norm
+            self._initial_cost = cost
 
         # Update per-parameter running statistics (Welford's algorithm)
         abs_gradient = np.abs(gradient)
@@ -487,8 +496,11 @@ class GradientMonitor:
         norm_history = list(self._gradient_norm_history)
         cost_history = list(self._cost_history)
 
-        # Mean over every recorded iteration, not just the sliding window.
-        mean_gradient_norm = self._norm_sum / self.iteration_count
+        # Mean over every finite observation, not just the sliding window;
+        # unknown (NaN, not a converged-looking 0) if there was none.
+        mean_gradient_norm = (
+            self._norm_sum / self._param_count if self._param_count else float("nan")
+        )
         final_gradient_norm = self._last_gradient_norm
 
         # Compute per-parameter variance from Welford's M2
@@ -514,7 +526,11 @@ class GradientMonitor:
             issues.append(self._create_grad_002_issue())
 
         # Check for gradient stagnation (GRAD-003)
-        stagnation_detected = self._detect_gradient_stagnation(norm_history)
+        # "Constant over the last N iterations" needs no gap in those N.
+        stagnation_detected = (
+            self._finite_run >= self.config.stagnation_window
+            and self._detect_gradient_stagnation(norm_history)
+        )
         if stagnation_detected:
             issues.append(self._create_grad_003_issue(norm_history))
 
@@ -575,10 +591,11 @@ class GradientMonitor:
         self._param_means = np.array([])
         self._param_m2 = np.array([])
         self._param_count = 0
-        self._last_gradient_norm = 0.0
+        self._last_gradient_norm = float("nan")
         self._has_numerical_issues = False
         self._n_params = 0
         self._norm_sum = 0.0
+        self._finite_run = 0
         self._max_imbalance_ratio = 1.0
         self._imbalance_argmin = None
         self._imbalance_argmax = None

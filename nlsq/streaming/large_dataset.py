@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import gc
 import logging
+import threading
 import time
 import warnings
 from collections import defaultdict
@@ -34,9 +35,11 @@ from nlsq.core.covariance import _NLSQ_DIR
 
 _jax_config = JAXConfig()
 
+import jax.numpy as jnp
 
 from nlsq.result import OptimizeResult, OptimizeWarning
 from nlsq.streaming.hybrid_config import HybridStreamingConfig
+from nlsq.streaming.normal_equations import as_real_p0
 from nlsq.streaming.strategy import build_large_strategy
 from nlsq.utils.logging import get_logger
 
@@ -105,6 +108,7 @@ class _ChunkFit(NamedTuple):
     theta: np.ndarray
     precision: np.ndarray  # C_k^-1, unscaled
     ssr: float
+    grad: np.ndarray | None = None  # J_k^T r_k of the cost 0.5*SSR at theta
 
 
 @dataclass(slots=True)
@@ -887,6 +891,12 @@ def _chunk_ssr_from_result(res, n_valid: int) -> float | None:
     return ssr if np.isfinite(ssr) else None
 
 
+def _stopped_by_callback(res) -> bool:
+    """True for a chunk fit ended by the user's callback (``status=-2``, which still
+    reports ``success=True``)."""
+    return getattr(res, "status", None) == -2
+
+
 def cleanup_memory() -> None:
     """Perform memory cleanup between workflow phases.
 
@@ -1110,6 +1120,28 @@ class DataChunker:
                 yield x_buf[:bucket_size], y_buf[:bucket_size], i, current_chunk_size
             else:
                 yield xdata[chunk_indices], ydata[chunk_indices], i, current_chunk_size
+
+
+def _normalize_inputs(
+    f: Callable,
+    xdata: Any,
+    ydata: Any,
+    p0: Any,
+    bounds: Any,
+    kwargs: dict[str, Any],
+) -> tuple[Any, Any, Any, Any]:
+    """Accept the data, ``p0`` and ``bounds`` forms that ``curve_fit`` accepts."""
+    from nlsq.core.minpack import _bounds_as_tuple, _resolve_auto_p0
+    from nlsq.core.problem import _is_auto_p0
+
+    # array_like data: a tuple (x1, x2) is a (k, M) array
+    if isinstance(xdata, (list, tuple)):
+        xdata = np.asarray(xdata)
+    if isinstance(ydata, (list, tuple)):
+        ydata = np.asarray(ydata)
+    if _is_auto_p0(p0):
+        p0 = _resolve_auto_p0(f, xdata, ydata, kwargs.get("sigma"), kwargs)
+    return xdata, ydata, p0, _bounds_as_tuple(bounds)
 
 
 class LargeDatasetFitter:
@@ -1353,6 +1385,8 @@ class LargeDatasetFitter:
         self._n_unusable_cov_chunks = 0  # chunks left out of the GLS combination
         # Neutral outside a fit (unscaled covariance); each run sets the caller's choice.
         self._absolute_sigma = True
+        # That state and the buffer pool allow one chunked fit at a time.
+        self._chunked_fit_lock = threading.Lock()
 
         # Multi-start configuration
         self.multistart = multistart
@@ -1655,7 +1689,8 @@ class LargeDatasetFitter:
 
             # Call model function with test data
             try:
-                output_test = f(_scipy_x(x_test), *p0_test)
+                # the per-chunk fits hand the model JAX arrays
+                output_test = f(jnp.asarray(_scipy_x(x_test)), *p0_test)
             except Exception as e:
                 raise ValueError(
                     f"Model function failed on test data: {type(e).__name__}: {e}\n"
@@ -1680,8 +1715,8 @@ class LargeDatasetFitter:
                 )
 
             # Validate shapes match
-            # a scalar output broadcasts (curve_fit accepts a constant model)
-            if output_test.shape not in (y_test.shape, ()):
+            # a size-1 output broadcasts (curve_fit accepts a constant model)
+            if output_test.shape not in (y_test.shape, (), (1,)):
                 raise ValueError(
                     f"Model function SHAPE MISMATCH detected!\n"
                     f"\n"
@@ -1890,6 +1925,25 @@ class LargeDatasetFitter:
             data fit in a single chunk; ``False`` marks a precision-weighted
             combination of per-chunk fits that is not equivalent to a
             full-batch fit for nonlinear models.
+
+        Raises
+        ------
+        RuntimeError
+            If this fitter is already running a chunked fit (use one fitter per
+            concurrent fit).
+        TypeError
+            If ``p0`` is complex.
+
+        Notes
+        -----
+        A ``callback`` that stops one chunk fit ends a chunked fit: the result
+        has ``success=False`` and ``status=-2``, and no further chunk runs. When
+        the data fit in one chunk, a stopped fit has ``status=-2`` and the stop
+        message, with ``success=True`` as :func:`~nlsq.curve_fit` reports it.
+        Both cases emit an :class:`~nlsq.result.OptimizeWarning`.
+
+        ``compute_covariance=False`` returns ``pcov=None``; a multi-chunk fit still
+        computes the per-chunk covariances that weight the combination.
         """
         return self._fit_implementation(
             f,
@@ -1943,6 +1997,25 @@ class LargeDatasetFitter:
             data fit in a single chunk; ``False`` marks a precision-weighted
             combination of per-chunk fits that is not equivalent to a
             full-batch fit for nonlinear models.
+
+        Raises
+        ------
+        RuntimeError
+            If this fitter is already running a chunked fit (use one fitter per
+            concurrent fit).
+        TypeError
+            If ``p0`` is complex.
+
+        Notes
+        -----
+        A ``callback`` that stops one chunk fit ends a chunked fit: the result
+        has ``success=False`` and ``status=-2``, and no further chunk runs. When
+        the data fit in one chunk, a stopped fit has ``status=-2`` and the stop
+        message, with ``success=True`` as :func:`~nlsq.curve_fit` reports it.
+        Both cases emit an :class:`~nlsq.result.OptimizeWarning`.
+
+        ``compute_covariance=False`` returns ``pcov=None``; a multi-chunk fit still
+        computes the per-chunk covariances that weight the combination.
         """
         return self._fit_implementation(
             f,
@@ -1977,6 +2050,9 @@ class LargeDatasetFitter:
                     f"LargeDatasetFitter: {key}=True is not supported (the chunk fits "
                     "need curve_fit to return only (popt, pcov))"
                 )
+        xdata, ydata, p0, bounds = _normalize_inputs(
+            f, xdata, ydata, p0, bounds, kwargs
+        )
         if getattr(xdata, "ndim", 1) > 1:
             # scipy layout (k, M) -> points-first (M, k); see _scipy_x.
             xdata = np.asarray(xdata).T
@@ -1984,7 +2060,7 @@ class LargeDatasetFitter:
 
         # Normalize initial guess (a scalar p0 is a one-parameter guess)
         if p0 is not None:
-            p0 = np.atleast_1d(np.asarray(p0, dtype=float))
+            p0 = np.atleast_1d(as_real_p0(p0))
 
         # Estimate number of parameters from function signature or p0
         if p0 is not None:
@@ -2003,6 +2079,11 @@ class LargeDatasetFitter:
 
         # Determine if chunking is needed
         needs_chunking = stats.n_chunks > 1
+        # The chunk combiner weights by the per-chunk covariances: they are always
+        # computed and only the returned result drops pcov. One chunk skips it itself.
+        compute_covariance = (
+            kwargs.pop("compute_covariance", True) if needs_chunking else True
+        )
         # A single chunk fails gracefully inside curve_fit; chunk slicing would
         # silently drop the unmatched tail of the longer array.
         if needs_chunking and len(ydata) != n_points:
@@ -2066,29 +2147,46 @@ class LargeDatasetFitter:
                 solver,
                 **kwargs,
             )
+            if result.get("status") == -2:
+                # As a chunked stop: curve_fit_large returns only (popt, pcov). Outside
+                # _fit_single_chunk, whose handler would turn -W error into a failed fit.
+                warnings.warn(
+                    result.message, OptimizeWarning, skip_file_prefixes=_NLSQ_DIR
+                )
             # Add multi-start diagnostics to result
             result["multistart_diagnostics"] = multistart_diagnostics
             return self._annotate_equivalence(result, stats.n_chunks)
 
         # Handle chunked processing (will use streaming if enabled for very large datasets)
-        result = self._fit_chunked(
-            f,
-            xdata,
-            ydata,
-            p0,
-            bounds,
-            method,
-            solver,
-            show_progress,
-            stats,
-            **kwargs,
-        )
+        # Non-blocking: a callback or model calling back in would deadlock a wait.
+        if not self._chunked_fit_lock.acquire(blocking=False):
+            raise RuntimeError(
+                "this LargeDatasetFitter is already running a chunked fit; use one "
+                "fitter per concurrent fit"
+            )
+        try:
+            result = self._fit_chunked(
+                f,
+                xdata,
+                ydata,
+                p0,
+                bounds,
+                method,
+                solver,
+                show_progress,
+                stats,
+                **kwargs,
+            )
+        finally:
+            self._chunked_fit_lock.release()
 
         # Add multi-start diagnostics and timing to result
         multistart_diagnostics["total_fit_time_seconds"] = (
             time.perf_counter() - fit_start_time
         )
         result["multistart_diagnostics"] = multistart_diagnostics
+        if not compute_covariance:
+            result["pcov"] = None
 
         return self._annotate_equivalence(result, stats.n_chunks)
 
@@ -2159,6 +2257,9 @@ class LargeDatasetFitter:
             )
             # popt is still the best point found (curve_fit warns, not raises)
             result["nonconverged"] = not converged
+            if _stopped_by_callback(inner):  # success stays curve_fit's own verdict
+                result["status"] = -2
+                result["message"] = str(inner.message)
 
             # Add covariance matrix and parameters
             result["pcov"] = _pcov
@@ -2324,6 +2425,7 @@ class LargeDatasetFitter:
         n_chunks: int,
         chunk_ssr: float | None = None,
         chunk_n: int = 0,
+        chunk_grad: np.ndarray | None = None,
     ) -> tuple[np.ndarray, list, float, bool]:
         """Combine the chunk fit into the full-dataset precision-weighted estimate.
 
@@ -2367,6 +2469,9 @@ class LargeDatasetFitter:
             ``popt_chunk``, used for the pooled residual variance.
         chunk_n : int
             Number of points behind ``chunk_ssr``.
+        chunk_grad : np.ndarray | None
+            Gradient ``J^T r`` of ``chunk_ssr / 2`` at ``popt_chunk``; nonzero
+            when the chunk optimum sits on a bound. None counts as zero.
 
         Returns
         -------
@@ -2392,7 +2497,12 @@ class LargeDatasetFitter:
                 # Kept per chunk (not folded into running totals) so the pooled
                 # SSR can use the subtraction-free form in _pooled_variance, which
                 # absolute_sigma never reads (it would retain one p x p matrix per chunk).
-                self._accum_chunks.append(_ChunkFit(popt_chunk.copy(), prec, chunk_ssr))
+                grad = None
+                if chunk_grad is not None:
+                    grad = np.array(chunk_grad, dtype=float)
+                self._accum_chunks.append(
+                    _ChunkFit(popt_chunk.copy(), prec, chunk_ssr, grad)
+                )
                 self._accum_n += chunk_n
 
         # Combined full-dataset estimate from all usable chunks so far.
@@ -2656,6 +2766,11 @@ class LargeDatasetFitter:
                 solver=solver,
                 **kwargs,
             )
+            if _stopped_by_callback(retry_res):
+                chunk_times.append(time.perf_counter() - chunk_start_time)
+                return self._stopped_chunk_result(
+                    chunk_idx, x_valid, y_valid, chunk_times[-1], retry_res
+                ), None
             if not getattr(retry_res, "success", True):
                 # Same rule as the main path: a max_nfev stop is not success,
                 # so its popt must not be folded into the GLS accumulator.
@@ -2692,6 +2807,7 @@ class LargeDatasetFitter:
                 kwargs.get("f_scale", 1.0),
             )
             chunk_result["n_chunk"] = _weighted_rows(kwargs.get("sigma"), len(y_valid))
+            chunk_result["grad_chunk"] = getattr(retry_res, "grad", None)
 
             return chunk_result, popt_chunk
 
@@ -2861,7 +2977,10 @@ class LargeDatasetFitter:
 
         ``SSR_total`` is evaluated at ``center`` (the returned estimate, which a
         bounded fit clips away from the unconstrained GLS combination); ``None``
-        uses the GLS combination.
+        uses the GLS combination. Each chunk's SSR is expanded to second order
+        about its own fit, ``SSR_k + 2 d.g_k + d' H_k d``: exact for a linear
+        model under the linear loss, and a Gauss-Newton approximation for a
+        nonlinear model or a robust loss.
 
         Matches ``curve_fit(absolute_sigma=False)`` semantics. Returns 1.0 when
         the caller asked for ``absolute_sigma=True`` (chunks are fitted
@@ -2879,20 +2998,24 @@ class LargeDatasetFitter:
                 "cannot be scaled by the residual variance and is reported as inf.",
             )
             return float("inf")
-        # SSR_total(theta) = sum_k [SSR_k + (theta-theta_k)' H_k (theta-theta_k)]
-        # with H_k = C_k^-1 (the unscaled chunk precision)
-        # is exact for linear models; every term is >= 0, unlike the expanded
-        # form (sum theta_k' H_k theta_k - b' A^-1 b) which cancels
-        # catastrophically when |theta| is large relative to its uncertainty.
+        # SSR_total(theta) = sum_k [SSR_k + 2 g_k' d_k + d_k' H_k d_k] with
+        # d_k = theta - theta_k and H_k = C_k^-1 (the unscaled chunk precision).
+        # g_k vanishes only at an unconstrained optimum, not on an active bound.
+        # Shifts about theta_k, unlike the expanded form
+        # (sum theta_k' H_k theta_k - b' A^-1 b), do not cancel catastrophically
+        # when |theta| is large relative to its uncertainty.
         theta = pcov @ self._accum_info_vector
         if center is not None:
             center = np.asarray(center, dtype=float)
             if center.shape == theta.shape and np.all(np.isfinite(center)):
                 theta = center
         ssr = 0.0
-        for theta_k, prec_k, ssr_k in self._accum_chunks:
+        for theta_k, prec_k, ssr_k, grad_k in self._accum_chunks:
             d = theta - theta_k
-            ssr += ssr_k + max(float(d @ prec_k @ d), 0.0)
+            shift = max(float(d @ prec_k @ d), 0.0)
+            if grad_k is not None:
+                shift += 2.0 * float(grad_k @ d)
+            ssr += max(ssr_k + shift, 0.0)  # a sum of squares
         return ssr / (n - p)
 
     def _compute_covariance_from_history(
@@ -3083,6 +3206,110 @@ class LargeDatasetFitter:
 
         return result
 
+    def _stopped_chunk_result(
+        self,
+        chunk_idx: int,
+        x_chunk: np.ndarray,
+        y_chunk: np.ndarray,
+        chunk_duration: float,
+        res,
+    ) -> dict:
+        """The record of a chunk fit that the user's callback stopped.
+
+        Parameters
+        ----------
+        chunk_idx : int
+            Index of the chunk.
+        x_chunk, y_chunk : np.ndarray
+            The rows the chunk fit used.
+        chunk_duration : float
+            Time taken by the chunk.
+        res : CurveFitResult
+            The stopped chunk fit (``status=-2``).
+
+        Returns
+        -------
+        dict
+            Chunk result with ``success=False`` and ``stopped_by_callback=True``;
+            ``parameters`` is the point reached at the stop.
+        """
+        result = self._create_chunk_result(
+            chunk_idx=chunk_idx,
+            x_chunk=x_chunk,
+            y_chunk=y_chunk,
+            chunk_duration=chunk_duration,
+            success=True,
+            popt_chunk=np.asarray(res.x, dtype=float),
+        )
+        result.update(
+            success=False,
+            stopped_by_callback=True,
+            message=str(getattr(res, "message", "Stopped by `callback`.")),
+        )
+        return result
+
+    def _create_stopped_result(
+        self,
+        chunk_results: list,
+        current_params: np.ndarray | None,
+        param_history: list,
+        stats: DatasetStats,
+        chunk_times: list,
+    ) -> OptimizeResult:
+        """Outer result of a chunked fit cancelled by the user's callback.
+
+        Parameters
+        ----------
+        chunk_results : list
+            Chunk results; the last one is the stopped chunk.
+        current_params : np.ndarray | None
+            Combination of the converged chunks, if any.
+        param_history : list
+            History of parameter updates.
+        stats : DatasetStats
+            Dataset statistics.
+        chunk_times : list
+            Processing time for each chunk.
+
+        Returns
+        -------
+        OptimizeResult
+            ``success=False``, ``status=-2``. ``popt`` and ``pcov`` come from the
+            converged chunks; with none, ``popt`` is the stopped chunk's point and
+            ``pcov`` is all inf. ``success_rate`` is the converged share of all
+            ``n_chunks``; ``nonconverged=True`` marks ``popt`` as a best-so-far
+            point rather than a hard failure.
+        """
+        stopped = chunk_results[-1]
+        n_done = sum(r["success"] for r in chunk_results)
+        source = (
+            "the result combines them only"
+            if n_done
+            else "popt is the point reached in the stopped chunk"
+        )
+        message = (
+            f"{stopped['message']} Chunked fit stopped in chunk "
+            f"{stopped['chunk_idx']} with {n_done} of {stats.n_chunks} chunks "
+            f"completed; {source}."
+        )
+        warnings.warn(message, OptimizeWarning, skip_file_prefixes=_NLSQ_DIR)
+        popt = current_params if n_done else stopped["parameters"]
+        result = OptimizeResult(x=popt, success=False, status=-2, message=message)
+        result["popt"] = popt
+        result["pcov"] = (
+            self._compute_covariance_from_history(param_history, popt)
+            if n_done
+            else np.full((len(popt), len(popt)), np.inf)
+        )
+        result["nonconverged"] = True
+        result["chunk_results"] = chunk_results
+        result["n_chunks"] = stats.n_chunks
+        result["success_rate"] = n_done / stats.n_chunks
+        result["failure_summary"] = self._create_failure_summary(
+            chunk_results[:-1], chunk_times[:-1]
+        )
+        return result
+
     def _check_success_rate_and_create_result(
         self,
         f: Callable,
@@ -3115,6 +3342,12 @@ class LargeDatasetFitter:
         OptimizeResult
             OptimizeResult with success or failure status based on success rate
         """
+        if chunk_results[-1].get("stopped_by_callback"):
+            # A user stop, not a failure rate: min_success_rate does not apply.
+            return self._create_stopped_result(
+                chunk_results, current_params, param_history, stats, chunk_times
+            )
+
         # Compute final statistics
         successful_chunks = [r for r in chunk_results if r.get("success", False)]
         success_rate = len(successful_chunks) / len(chunk_results)
@@ -3372,6 +3605,19 @@ class LargeDatasetFitter:
                         solver=solver,
                         **chunk_kwargs,
                     )
+                    if _stopped_by_callback(chunk_res):
+                        # A partial solve: not combined, and no further chunk runs.
+                        chunk_times.append(time.perf_counter() - chunk_start_time)
+                        chunk_results.append(
+                            self._stopped_chunk_result(
+                                chunk_idx,
+                                x_valid,
+                                y_valid,
+                                chunk_times[-1],
+                                chunk_res,
+                            )
+                        )
+                        break
                     if not getattr(chunk_res, "success", True):
                         # A max_nfev stop is not success (as in the single-chunk
                         # path): count it as failed, don't combine its popt.
@@ -3433,6 +3679,7 @@ class LargeDatasetFitter:
                         stats.n_chunks,
                         chunk_ssr=chunk_ssr,
                         chunk_n=_weighted_rows(sigma_valid, len(y_valid)),
+                        chunk_grad=getattr(chunk_res, "grad", None),
                     )
 
                     # Early stopping if parameters converged
@@ -3494,12 +3741,15 @@ class LargeDatasetFitter:
                             stats.n_chunks,
                             chunk_ssr=chunk_result.get("ssr_chunk"),
                             chunk_n=chunk_result.get("n_chunk", 0),
+                            chunk_grad=chunk_result.get("grad_chunk"),
                         )
 
                 chunk_results.append(chunk_result)
 
                 if progress:
                     progress.update(chunk_idx, chunk_result)
+                if chunk_result.get("stopped_by_callback"):  # stopped during a retry
+                    break
 
                 # Memory cleanup - conditional based on gc_chunk_interval (FR-007)
                 if chunk_idx % gc_chunk_interval == 0:

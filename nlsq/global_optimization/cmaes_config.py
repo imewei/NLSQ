@@ -67,7 +67,7 @@ def is_evosax_available() -> bool:
             _EVOSAX_IMPORT_ERROR = str(e)
             logger.info(
                 "evosax not available - CMA-ES will fall back to multi-start. "
-                "Install with: pip install 'nlsq[global]'",
+                "Install with: pip install evosax",
             )
 
     return _EVOSAX_AVAILABLE

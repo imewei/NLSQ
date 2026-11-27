@@ -1620,7 +1620,9 @@ class TrustRegionReflective(TrustRegionJITFunctions):
 
         # "hat" gradient
         g_h = d * g
-        J_diag = jnp.diag(jnp.sqrt(jnp.maximum(diag_h, 0.0)))
+        J_diag = jnp.sqrt(jnp.maximum(diag_h, 0.0))
+        if solver not in ("cg", "lsmr"):  # only the SVD needs the dense n x n block
+            J_diag = jnp.diag(J_diag)
         # OPT-2: Use jnp.asarray() to avoid copy if already JAX array
         d_jnp = jnp.asarray(d)
         f_zeros = jnp.zeros(n, dtype=jnp.float64)
@@ -1742,7 +1744,8 @@ class TrustRegionReflective(TrustRegionJITFunctions):
         f_zeros : jnp.ndarray
             Zero vector
         J_diag : jnp.ndarray
-            Diagonal Jacobian
+            Square root of the Coleman-Li diagonal: a vector for ``'cg'`` and
+            ``'lsmr'``, a square diagonal matrix for the SVD solvers.
         xdata, ydata : Data arrays
         data_mask : Data mask
         transform : Transform function

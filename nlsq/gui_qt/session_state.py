@@ -462,9 +462,11 @@ def reset_state(state: SessionState, preserve_preferences: bool = False) -> None
 
 def _bound_at(side: Any, i: int) -> Any:
     """Bound ``i`` of one side; a length-1 side is broadcast, empty means unbounded."""
-    if not side:
+    if side is None or len(side) == 0:
         return None
-    return side[i] if len(side) > 1 else side[0]
+    value = side[i] if len(side) > 1 else side[0]
+    # float(): yaml.safe_dump cannot represent NumPy scalars
+    return None if value is None else float(value)
 
 
 def _model_param_names(state: SessionState) -> list[str]:

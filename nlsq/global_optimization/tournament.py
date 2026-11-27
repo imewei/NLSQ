@@ -221,7 +221,10 @@ class TournamentSelector:
             Iterator yielding ``(x_batch, y_batch)`` or ``(x_batch, y_batch,
             sigma_batch)`` tuples. With sigma the ranking loss is the weighted
             ``mean(((y - f) / sigma)**2)``; without it, the plain mean square.
-            Batches are weighted by their number of observations.
+            Batches are weighted by their number of observations. Rows with
+            ``sigma=inf`` have zero weight and are not observations; a batch
+            with no other rows is skipped and does not count toward
+            ``batches_per_round``.
         model : Callable
             Model function with signature ``model(x, *params) -> predictions``.
         top_m : int, default=1
@@ -318,9 +321,9 @@ class TournamentSelector:
         round_loss_counts = np.zeros(self.n_candidates, dtype=int)
         batches_this_round = 0
 
-        # Evaluate on batches. Empty batches are skipped without counting toward
-        # batches_per_round: a round that saw no observations must neither eliminate
-        # (all losses tie) nor be consumed.
+        # Evaluate on batches. Batches with no observations (empty, or all
+        # sigma=inf) are skipped without counting toward batches_per_round: a round
+        # that saw none must neither eliminate (all losses tie) nor be consumed.
         while batches_this_round < self.config.batches_per_round:
             try:
                 batch = next(data_batch_iterator)
@@ -329,8 +332,8 @@ class TournamentSelector:
                     raise  # No observations at all: the round is not consumed
                 break  # Use partial evaluation
 
-            n_obs = int(np.size(batch[1]))
-            if n_obs == 0:  # inf * 0 would turn every failed candidate into NaN
+            n_rows, n_obs = self._count_observations(batch)
+            if n_obs == 0:  # nothing to score: every candidate would tie
                 continue
             batch_losses = self._evaluate_candidates_on_batch(*batch, model)
 
@@ -339,7 +342,8 @@ class TournamentSelector:
             # hard batches cannot out-score one that is finite on all of them.
             for i in range(self.n_candidates):
                 if self.survival_mask[i]:
-                    round_losses[i] += batch_losses[i] * n_obs
+                    # mean over all rows * n_rows = the sum of squares
+                    round_losses[i] += batch_losses[i] * n_rows
                     round_obs[i] += n_obs
                     round_loss_counts[i] += 1
 
@@ -411,20 +415,33 @@ class TournamentSelector:
             except StopIteration:
                 break
 
-            n_obs = int(np.size(batch[1]))
-            if n_obs == 0:  # empty batches do not count toward batches_per_round
+            n_rows, n_obs = self._count_observations(batch)
+            if n_obs == 0:  # such batches do not count toward batches_per_round
                 continue
             n_batches += 1
             batch_losses = self._evaluate_candidates_on_batch(*batch, model)
 
             # Failed batches carry loss=inf and are accumulated, not skipped.
-            sums += batch_losses * n_obs
+            sums += batch_losses * n_rows
             n_obs_total += n_obs
             self.evaluation_counts += 1
 
             self.total_batches_evaluated += 1
 
         self._accumulate(sums, np.full(self.n_candidates, float(n_obs_total)))
+
+    @staticmethod
+    def _count_observations(batch: tuple) -> tuple[int, int]:
+        """``(rows, rows with non-zero weight)``: ``sigma=inf`` rows have none."""
+        n_rows = int(np.size(batch[1]))
+        if len(batch) < 3:
+            return n_rows, n_rows
+        infinite = np.isinf(np.asarray(batch[2], dtype=float))
+        # Any other shape is rejected by _evaluate_candidates_on_batch
+        if infinite.shape not in ((), np.shape(batch[1])):
+            return n_rows, n_rows
+        n_zero = int(np.sum(np.broadcast_to(infinite, np.shape(batch[1]))))
+        return n_rows, n_rows - n_zero
 
     def _accumulate(self, sums: np.ndarray, obs: np.ndarray) -> None:
         """Add squared-residual sums and observation counts, refresh the ratio."""
@@ -484,7 +501,7 @@ class TournamentSelector:
             try:
                 params = self.candidates[i]
                 predictions = jnp.asarray(model(x_jax, *params), dtype=jnp.float64)
-                if predictions.shape not in (y_jax.shape, ()):
+                if predictions.shape not in (y_jax.shape, (), (1,)):
                     # Broadcasting (n, 1) against (n,) would score an (n, n) matrix.
                     raise _OutputShapeError(
                         f"model output shape {predictions.shape} does not match "
@@ -492,7 +509,11 @@ class TournamentSelector:
                     )
                 residuals = y_jax - predictions
                 if sigma_jax is not None:
-                    residuals = residuals / sigma_jax
+                    # sigma=inf rows add nothing, even if y or the model is
+                    # non-finite there (nan / inf is nan)
+                    residuals = jnp.where(
+                        jnp.isinf(sigma_jax), 0.0, residuals / sigma_jax
+                    )
 
                 # Compute mean squared error
                 loss = float(jnp.mean(residuals**2))
@@ -600,7 +621,8 @@ class TournamentSelector:
             if not any_evaluated and bool(np.any(self.survival_mask)):
                 msg = (
                     "Tournament selection failed: no data batches were "
-                    "evaluated (the data batch iterator yielded nothing)."
+                    "evaluated (the data batch iterator yielded no observations "
+                    "with non-zero weight)."
                 )
             else:
                 msg = (
@@ -630,7 +652,7 @@ class TournamentSelector:
         --------
         >>> from nlsq.utils.safe_serialize import safe_dumps
         >>> checkpoint = selector.to_checkpoint()
-        >>> with open('tournament_checkpoint.json', 'w') as f:
+        >>> with open('tournament_checkpoint.json', 'wb') as f:
         ...     f.write(safe_dumps(checkpoint))
         """
         return {
@@ -678,7 +700,7 @@ class TournamentSelector:
         Examples
         --------
         >>> from nlsq.utils.safe_serialize import safe_loads
-        >>> with open('tournament_checkpoint.json') as f:
+        >>> with open('tournament_checkpoint.json', 'rb') as f:
         ...     checkpoint = safe_loads(f.read())
         >>> selector = TournamentSelector.from_checkpoint(checkpoint, config)
         """

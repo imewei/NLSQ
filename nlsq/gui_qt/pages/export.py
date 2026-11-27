@@ -8,6 +8,7 @@ including session bundles, JSON, CSV, and Python code generation.
 from __future__ import annotations
 
 import ast
+import builtins
 import contextlib
 import json
 import stat
@@ -37,6 +38,7 @@ from PySide6.QtWidgets import (
 from nlsq.cli.result_exporter import NumpyJSONEncoder, _atomic_write
 from nlsq.gui_qt.adapters.fit_adapter import (
     _resolve_workflow,
+    evaluate_model,
     parameter_confidence_intervals,
 )
 from nlsq.gui_qt.session_state import n_points
@@ -529,7 +531,7 @@ class ExportPage(QWidget):
         lines = [",".join([*x_head, "y", "y_fit", "residuals", *sig_head])]
         lines.extend(
             ",".join(map(str, row))
-            for row in zip(*x_cols, y, *fit_cols, *sig_col, strict=False)
+            for row in zip(*x_cols, y, *fit_cols, *sig_col, strict=True)
         )
         return lines
 
@@ -566,16 +568,18 @@ class ExportPage(QWidget):
                 lines.append("")
             else:
                 # data.csv layout: x column(s), y, y_fit, residuals, [sigma]
-                k = 1 if np.ndim(state.xdata) == 1 else len(state.xdata)
-                x_cols = "0" if k == 1 else str(list(range(k)))
-                x_t = "" if k == 1 else ".T"
+                matrix = np.ndim(state.xdata) == 2
+                k = len(state.xdata) if matrix else 1
+                x_cols = str(list(range(k))) if matrix else "0"
+                # a (k, n) matrix must load 2-D again, also when k is 1
+                x_2d, x_t = (", ndmin=2", ".T") if matrix else ("", "")
                 lines.extend(
                     [
                         "# Data (load from file): data.csv must sit next to this script",
                         "# (use 'Export Data...' in the GUI, which defaults to that name)",
                         "from pathlib import Path",
                         "data_file = Path(__file__).with_name('data.csv')",
-                        f"xdata = np.loadtxt(data_file, delimiter=',', skiprows=1, usecols={x_cols}){x_t}",
+                        f"xdata = np.loadtxt(data_file, delimiter=',', skiprows=1, usecols={x_cols}{x_2d}){x_t}",
                         f"ydata = np.loadtxt(data_file, delimiter=',', skiprows=1, usecols={k})",
                     ],
                 )
@@ -646,6 +650,58 @@ class ExportPage(QWidget):
             # one bound applies to every parameter; fit() broadcasts scalars only
             return f"bounds = ({lo}, {hi})"
         return f"bounds = ([{lo}], [{hi}])"
+
+    @staticmethod
+    def _has_statements(code: str) -> bool:
+        """Whether ``code`` parses and contains more than comments."""
+        try:
+            return bool(ast.parse(code).body)
+        except SyntaxError:
+            return False
+
+    @staticmethod
+    def _script_custom_model_lines(
+        code: str, func_name: str, model_file: str | None = None
+    ) -> list[str]:
+        """Script lines running the custom model in its own module, as the GUI does.
+
+        Inline code would share the script's globals: its ``np`` alias would
+        replace the script's NumPy, and the script's ``p0`` / ``sigma`` / ...
+        would overwrite variables the model reads.
+
+        Parameters
+        ----------
+        code : str
+            Source of the custom model.
+        func_name : str
+            Name of the model function (an identifier).
+        model_file : str, optional
+            File ``code`` was read from; becomes the module's ``__file__``.
+
+        Returns
+        -------
+        list of str
+            Lines that end by binding ``model``.
+        """
+        quote = next((q for q in ("'''", '"""') if q not in code), None)
+        source = repr(code) if quote is None else f"r{quote}\n{code}\n{quote}"
+        # also keep the function's own name, unless the script needs that name
+        taken = {"model", "np", "inf", "nan", "nlsq_fit", *dir(builtins)}
+        alias = "" if func_name in taken else f"{func_name} = "
+        return [
+            "# Custom model function. It runs in its own module, as in the GUI, so",
+            "# its imports and variables cannot collide with this script's.",
+            "import sys",
+            "import types",
+            "",
+            f"model_source = {source}",
+            'custom_model = types.ModuleType("nlsq_custom_model")',
+            *([f"custom_model.__file__ = {model_file!r}"] if model_file else []),
+            "sys.modules[custom_model.__name__] = custom_model",
+            'exec(compile(model_source, "<custom_model>", "exec"), custom_model.__dict__)',
+            f"{alias}model = custom_model.{func_name}",
+            "",
+        ]
 
     def generate_python_code(self, for_bundle: bool = False) -> str:
         """Generate Python code for reproducibility.
@@ -738,8 +794,10 @@ class ExportPage(QWidget):
             elif model_type == "custom":
                 code = state.model_config.get("code", "")
                 model_path = state.model_config.get("path")
+                model_file = None
                 if not code and model_path:  # YAML-imported custom model file
                     code = self._read_model_file(model_path)
+                    model_file = str(model_path)
                 func_name = state.model_config.get(
                     "function"
                 ) or self._first_function_name(code)
@@ -749,9 +807,16 @@ class ExportPage(QWidget):
                     raise ValueError(
                         f"Model function name must be an identifier: {func_name!r}"
                     )
-                lines.extend(["# Custom model function", code, ""])
-                if func_name and func_name != "model":
-                    lines.extend([f"model = {func_name}", ""])
+                if self._has_statements(code):
+                    lines.extend(
+                        self._script_custom_model_lines(
+                            code, func_name or "model", model_file
+                        )
+                    )
+                else:  # e.g. the stub of an unreadable file: the user edits here
+                    lines.extend(["# Custom model function", code, ""])
+                    if func_name and func_name != "model":
+                        lines.extend([f"model = {func_name}", ""])
         else:
             lines.extend(
                 [
@@ -775,9 +840,12 @@ class ExportPage(QWidget):
             )
         selected = getattr(state, "workflow", "auto")
         # mirrors execute_fit: p0 present -> multi-start runs inside inferred bounds
-        multistart = bool(state.p0) and state.n_starts > 0
+        has_p0 = state.p0 is not None and len(state.p0) > 0
+        multistart = has_p0 and state.n_starts > 0
         workflow = _resolve_workflow(selected, bounds_arr, [], multistart)
-        multistart = multistart and selected == "auto_global" and workflow == "auto"
+        multistart = (
+            multistart and selected in ("auto_global", "hpc") and workflow == "auto"
+        )
 
         # Add fitting options
         lines.extend(
@@ -786,7 +854,7 @@ class ExportPage(QWidget):
             ],
         )
 
-        if state.p0:
+        if has_p0:
             p0_str = str([float(v) for v in state.p0])
             lines.append(f"p0 = {p0_str}")
         elif state.model_type == "polynomial" and state.model_config:
@@ -1003,7 +1071,9 @@ class ExportPage(QWidget):
 
         try:
             if state.model_func is not None:
-                return state.model_func(state.xdata, *popt)
+                return evaluate_model(
+                    state.model_func, state.xdata, popt, n_points(state.xdata)
+                )
         except Exception:
             pass
 
@@ -1017,17 +1087,7 @@ class ExportPage(QWidget):
         list[str]
             List of parameter names
         """
-        from nlsq.gui_qt.adapters.model_adapter import get_model_info
+        from nlsq.gui_qt.adapters.model_adapter import fitted_param_names
 
         state = self._app_state.state
-        names: list[str] = []
-        if state.model_func is not None:
-            names = list(get_model_info(state.model_func).get("param_names", []))
-        # Varargs models (``lambda x, *c``) expose no names: pad to len(popt)
-        # with the same ``c{i}`` convention get_model_info uses for polynomials.
-        popt = getattr(state.fit_result, "x", None)
-        if popt is None:
-            popt = getattr(state.fit_result, "popt", None)
-        n_fit = 0 if popt is None else len(popt)
-        names.extend(f"c{i}" for i in range(len(names), n_fit))
-        return names
+        return fitted_param_names(state.model_func, state.fit_result)

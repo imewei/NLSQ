@@ -203,7 +203,8 @@ class ParameterNormalizer:
         # Without a caller hint only underflow-level values count as zero, so
         # physically small parameters (1e-18) still normalise. A hint was built
         # by the caller for its own ~0 entries (|p0| < 10 eps), so honour that.
-        cutoff = jnp.finfo(jnp.float64).tiny
+        # Of the array's own dtype: with x64 disabled float64 tiny rounds to 0
+        cutoff = jnp.finfo(abs_p0.dtype).tiny
         if self.zero_p0_scales is not None:
             cutoff = jnp.finfo(jnp.float64).eps * 10
             hint = jnp.broadcast_to(

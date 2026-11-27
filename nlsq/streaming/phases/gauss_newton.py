@@ -18,7 +18,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from nlsq.streaming.large_dataset import get_bucket_size
+from nlsq.core._option_checks import has_complex
 from nlsq.streaming.normal_equations import NormalEquations, cached_kernel
 from nlsq.streaming.validators import validate_group_variance_bounds
 from nlsq.utils.logging import get_logger
@@ -74,6 +74,36 @@ def _relative_gradient(params, JTJ, JTr, residual_sum_sq, bounds=None) -> float:
     return float(np.max(cos)) if cos.size else 0.0
 
 
+def project_gradient(params: Any, JTr: Any, bounds: Any) -> tuple[Any, Any]:
+    """Zero the ``J^T r`` components held at an active bound.
+
+    A variable on a bound whose descent direction (``J^T r``) points out of the
+    box is held fixed, as in ``exact_lm.free_set``.
+
+    Parameters
+    ----------
+    params : array_like
+        Parameters, inside ``bounds``.
+    JTr : array_like
+        ``J^T r`` at ``params``, including any penalty term.
+    bounds : tuple of array_like or None
+        ``(lb, ub)``.
+
+    Returns
+    -------
+    free : array_like or None
+        Boolean mask of the free variables, or None if none is held.
+    projected : array_like
+        ``JTr`` with the held components set to zero.
+    """
+    if bounds is not None:
+        lb, ub = bounds
+        at_bound = ((params <= lb) & (JTr <= 0)) | ((params >= ub) & (JTr >= 0))
+        if bool(jnp.any(at_bound)):
+            return ~at_bound, jnp.where(at_bound, 0.0, JTr)
+    return None, JTr
+
+
 def clip_to_radius(step: Any, radius: float) -> Any:
     """``step`` scaled onto the trust-region boundary if it is longer than ``radius``.
 
@@ -101,6 +131,26 @@ def clip_to_radius(step: Any, radius: float) -> Any:
     if m * unit_norm <= radius:
         return step
     return jnp.asarray(np.asarray(step, dtype=float) / m * (radius / unit_norm))
+
+
+def reject_complex(**inputs: Any) -> None:
+    """Reject complex input before a float cast drops the imaginary part.
+
+    Parameters
+    ----------
+    **inputs : array_like
+        Inputs keyed by the name used in the error message.
+
+    Raises
+    ------
+    ValueError
+        If any input holds complex values.
+    """
+    for name, value in inputs.items():
+        if has_complex(value):
+            raise ValueError(
+                f"`{name}` must be real-valued; complex input is not supported."
+            )
 
 
 def validate_phase_data(x_data: Any, y_data: Any) -> None:
@@ -136,62 +186,17 @@ def project_to_bounds(params: Any, bounds: Any) -> Any:
     Parameters
     ----------
     params : array_like
-        Parameter vector.
+        Parameter vector, real-valued.
     bounds : tuple or None
         ``(lb, ub)`` pair, or None for no bounds.
 
     Returns
     -------
-    array_like
-        ``params`` unchanged if ``bounds`` is None, otherwise
-        ``jnp.clip(params, lb, ub)``.
+    jnp.ndarray
+        ``params`` as a ``float64`` array, clipped into ``bounds`` if given.
     """
+    params = jnp.asarray(params, dtype=jnp.float64)
     return params if bounds is None else jnp.clip(params, *bounds)
-
-
-def _pad_chunk_to_bucket(
-    x_chunk: jnp.ndarray,
-    y_chunk: jnp.ndarray,
-    actual_size: int,
-) -> tuple[jnp.ndarray, jnp.ndarray, int]:
-    """Pad a chunk to the nearest power-of-2 bucket size.
-
-    This prevents XLA recompilation when the last chunk has fewer points
-    than the configured chunk_size. Padded elements are zeroed out.
-
-    Parameters
-    ----------
-    x_chunk : array_like
-        Independent variable chunk.
-    y_chunk : array_like
-        Dependent variable chunk.
-    actual_size : int
-        Number of valid (non-padded) points in the chunk.
-
-    Returns
-    -------
-    x_padded : array_like
-        Padded x chunk with shape (bucket_size,) or (bucket_size, features).
-    y_padded : array_like
-        Padded y chunk with shape (bucket_size,).
-    actual_size : int
-        Number of valid points (unchanged, for unpadding results).
-    """
-    bucket_size = get_bucket_size(actual_size)
-    if actual_size == bucket_size:
-        return x_chunk, y_chunk, actual_size
-
-    # Pad with zeros to bucket size
-    if x_chunk.ndim == 1:
-        x_padded = jnp.zeros(bucket_size, dtype=x_chunk.dtype)
-        x_padded = x_padded.at[:actual_size].set(x_chunk)
-    else:
-        x_padded = jnp.zeros((bucket_size, x_chunk.shape[1]), dtype=x_chunk.dtype)
-        x_padded = x_padded.at[:actual_size].set(x_chunk)
-    y_padded = jnp.zeros(bucket_size, dtype=y_chunk.dtype)
-    y_padded = y_padded.at[:actual_size].set(y_chunk)
-
-    return x_padded, y_padded, actual_size
 
 
 @dataclass(frozen=True, slots=True)
@@ -356,6 +361,7 @@ class GaussNewtonPhase:
         # the jitted chunk kernel bakes in model state read at trace time: one run only
         self._normal_eq = None
         x_data, y_data = data_source
+        reject_complex(xdata=x_data, ydata=y_data, p0=initial_params)
         validate_phase_data(x_data, y_data)
         # An infeasible start is projected before it is scored or tracked as best.
         current_params = project_to_bounds(initial_params, self.normalized_bounds)
@@ -371,10 +377,6 @@ class GaussNewtonPhase:
         chunk_size = self.config.chunk_size
         n_points = len(x_data)
 
-        final_JTJ = jnp.zeros((n_params, n_params))
-        final_JTr = jnp.zeros(n_params)
-        final_residual_sum_sq = 0.0
-
         verbose = getattr(self.config, "verbose", 1)
         log_frequency = getattr(self.config, "log_frequency", 1)
 
@@ -386,28 +388,7 @@ class GaussNewtonPhase:
                 f"  Computing initial JTJ ({n_chunks} chunks, {n_points:,} points)...",
             )
 
-        for chunk_idx, i in enumerate(range(0, n_points, chunk_size)):
-            x_chunk = x_data[i : i + chunk_size]
-            y_chunk = y_data[i : i + chunk_size]
-            actual_size = len(x_chunk)
-
-            # Pad last chunk to bucket size to prevent XLA recompilation
-            x_chunk, y_chunk, actual_size = _pad_chunk_to_bucket(
-                x_chunk,
-                y_chunk,
-                actual_size,
-            )
-
-            final_JTJ, final_JTr, res_sq = self._accumulate_jtj_jtr(
-                x_chunk,
-                y_chunk,
-                current_params,
-                final_JTJ,
-                final_JTr,
-                valid_size=actual_size,
-            )
-            final_residual_sum_sq += res_sq
-
+        def report(chunk_idx: int) -> None:
             if verbose >= 1 and (
                 (chunk_idx + 1) % max(1, n_chunks // 10) == 0
                 or (chunk_idx + 1) == n_chunks
@@ -418,6 +399,10 @@ class GaussNewtonPhase:
                     f"  Initial JTJ: {chunk_idx + 1}/{n_chunks} chunks "
                     f"({pct:.0f}%), elapsed={elapsed:.1f}s",
                 )
+
+        final_JTJ, final_JTr, final_residual_sum_sq = self._accumulate_pass(
+            current_params, x_data, y_data, on_chunk=report
+        )
 
         if verbose >= 1:
             init_elapsed = time.time() - init_start_time
@@ -468,11 +453,6 @@ class GaussNewtonPhase:
                     f"time={iter_time:.1f}s",
                 )
 
-            # Update best parameters
-            if new_cost < best_cost:
-                best_cost = new_cost
-                best_params = new_params
-
             # Track global best
             self._track_best(best_tracker, new_params, new_cost)
 
@@ -486,6 +466,9 @@ class GaussNewtonPhase:
 
             if actual_reduction > 0:
                 current_params = new_params
+                # best follows the accepted point, so the returned statistics
+                # always describe the returned parameters
+                best_params, best_cost = new_params, new_cost
                 cost_before_step = (
                     prev_cost
                     if jnp.isfinite(prev_cost)
@@ -495,33 +478,25 @@ class GaussNewtonPhase:
                 self._consecutive_rejections = 0
 
                 # Recompute J^T J at new params for Phase 3
-                JTJ = jnp.zeros((n_params, n_params))
-                JTr = jnp.zeros(n_params)
-                residual_sum_sq = 0.0
-
-                for i in range(0, n_points, chunk_size):
-                    x_chunk = x_data[i : i + chunk_size]
-                    y_chunk = y_data[i : i + chunk_size]
-                    actual_size = len(x_chunk)
-                    x_chunk, y_chunk, actual_size = _pad_chunk_to_bucket(
-                        x_chunk,
-                        y_chunk,
-                        actual_size,
+                final_JTJ, final_JTr, final_residual_sum_sq = self._accumulate_pass(
+                    current_params, x_data, y_data
+                )
+                # The test below and the report describe the accepted point, not
+                # the one the step started from.
+                penalized_JTr = self._add_group_variance_terms(
+                    current_params,
+                    final_JTJ,
+                    final_JTr,
+                    final_residual_sum_sq,
+                    n_points,
+                )[1]
+                gradient_norm = float(
+                    scaled_norm(
+                        project_gradient(
+                            current_params, penalized_JTr, self.normalized_bounds
+                        )[1]
                     )
-
-                    JTJ, JTr, res_sq = self._accumulate_jtj_jtr(
-                        x_chunk,
-                        y_chunk,
-                        current_params,
-                        JTJ,
-                        JTr,
-                        valid_size=actual_size,
-                    )
-                    residual_sum_sq += res_sq
-
-                final_JTJ = JTJ
-                final_JTr = JTr
-                final_residual_sum_sq = residual_sum_sq
+                )
             else:
                 self._consecutive_rejections += 1
 
@@ -745,55 +720,21 @@ class GaussNewtonPhase:
             actual_reduction, predicted_reduction, trust_radius, gradient_norm.
         """
         x_data, y_data = data_source
-        n_params = len(current_params)
-        chunk_size = self.config.chunk_size
         n_points = len(x_data)
 
-        # Accumulate J^T J and J^T r
-        JTJ = jnp.zeros((n_params, n_params))
-        JTr = jnp.zeros(n_params)
-        total_cost = 0.0
-
-        for i in range(0, n_points, chunk_size):
-            x_chunk = x_data[i : i + chunk_size]
-            y_chunk = y_data[i : i + chunk_size]
-            actual_size = len(x_chunk)
-            x_chunk, y_chunk, actual_size = _pad_chunk_to_bucket(
-                x_chunk,
-                y_chunk,
-                actual_size,
-            )
-            JTJ, JTr, chunk_cost = self._accumulate_jtj_jtr(
-                x_chunk,
-                y_chunk,
-                current_params,
-                JTJ,
-                JTr,
-                valid_size=actual_size,
-            )
-            total_cost += chunk_cost
+        JTJ, JTr, total_cost = self._accumulate_pass(current_params, x_data, y_data)
 
         JTJ, JTr, total_cost = self._add_group_variance_terms(
             current_params, JTJ, JTr, total_cost, n_points
         )
 
-        # Active set (as the adaptive engine / exact_lm.free_set): a variable on a
-        # bound whose descent direction points out of the box is held fixed.
-        free = None
-        if self.normalized_bounds is not None:
-            lb, ub = self.normalized_bounds
-            at_bound = ((current_params <= lb) & (JTr <= 0)) | (
-                (current_params >= ub) & (JTr >= 0)
-            )
-            if bool(jnp.any(at_bound)):
-                free = ~at_bound
+        # Active set, as in the adaptive engine
+        free, solve_JTr = project_gradient(current_params, JTr, self.normalized_bounds)
+        gradient_norm = float(scaled_norm(solve_JTr))
 
         if free is None:
-            gradient_norm = float(scaled_norm(JTr))
-            solve_JTJ, solve_JTr = JTJ, JTr
+            solve_JTJ = JTJ
         else:
-            gradient_norm = float(scaled_norm(jnp.where(free, JTr, 0.0)))
-            solve_JTr = jnp.where(free, JTr, 0.0)
             fixed_diag = jnp.max(jnp.where(free, jnp.diag(JTJ), 0.0))
             fixed_diag = jnp.where(fixed_diag > 0, fixed_diag, 1.0)
             solve_JTJ = jnp.where(free[:, None] & free[None, :], JTJ, 0.0) + jnp.diag(
@@ -872,6 +813,53 @@ class GaussNewtonPhase:
             "gradient_norm": gradient_norm,
         }
 
+    def _accumulate_pass(
+        self,
+        params: jnp.ndarray,
+        x_data: jnp.ndarray,
+        y_data: jnp.ndarray,
+        on_chunk: Callable[[int], None] | None = None,
+    ) -> tuple[jnp.ndarray, jnp.ndarray, float]:
+        """J^T J, J^T r and sum(r^2) at ``params`` over ``chunk_size`` slices.
+
+        Slices are not padded (the last may be shorter), so the model sees only
+        supplied rows.
+
+        Parameters
+        ----------
+        params : array_like
+            Parameters in normalized space.
+        x_data, y_data : array_like
+            Full dataset.
+        on_chunk : callable, optional
+            Called as ``on_chunk(chunk_idx)`` after each chunk.
+
+        Returns
+        -------
+        JTJ : array_like
+            Accumulated J^T J.
+        JTr : array_like
+            Accumulated J^T r.
+        residual_sum_sq : float
+            Sum of squared residuals.
+        """
+        chunk_size = self.config.chunk_size
+        JTJ = jnp.zeros((len(params), len(params)))
+        JTr = jnp.zeros(len(params))
+        residual_sum_sq = 0.0
+        for chunk_idx, i in enumerate(range(0, len(x_data), chunk_size)):
+            JTJ, JTr, chunk_cost = self._accumulate_jtj_jtr(
+                x_data[i : i + chunk_size],
+                y_data[i : i + chunk_size],
+                params,
+                JTJ,
+                JTr,
+            )
+            residual_sum_sq += chunk_cost
+            if on_chunk is not None:
+                on_chunk(chunk_idx)
+        return JTJ, JTr, residual_sum_sq
+
     def _accumulate_jtj_jtr(
         self,
         x_chunk: jnp.ndarray,
@@ -886,9 +874,9 @@ class GaussNewtonPhase:
         Parameters
         ----------
         x_chunk : array_like
-            Independent variable chunk (may be padded to bucket size).
+            Independent variable chunk.
         y_chunk : array_like
-            Dependent variable chunk (may be padded to bucket size).
+            Dependent variable chunk.
         params : array_like
             Current parameters in normalized space.
         JTJ_prev : array_like
@@ -896,7 +884,8 @@ class GaussNewtonPhase:
         JTr_prev : array_like
             Previous accumulated J^T r.
         valid_size : int, optional
-            Number of valid (non-padded) points. If None, all points are valid.
+            Number of valid leading points of a padded chunk. If None, all
+            points are valid (the phase itself never pads).
 
         Returns
         -------
@@ -1014,28 +1003,11 @@ class GaussNewtonPhase:
         for i in range(0, n_points, chunk_size):
             x_chunk = x_data[i : i + chunk_size]
             y_chunk = y_data[i : i + chunk_size]
-            actual_size = len(x_chunk)
-            x_chunk, y_chunk, actual_size = _pad_chunk_to_bucket(
-                x_chunk,
-                y_chunk,
-                actual_size,
-            )
 
             if self._cost_fn_compiled is not None:
-                if actual_size < len(x_chunk):
-                    # Mask padded elements for correct cost computation
-                    mask = jnp.arange(len(x_chunk)) < actual_size
-                    predictions = self.normalized_model(x_chunk, *params)
-                    residuals = jnp.where(mask, y_chunk - predictions, 0.0)
-                    chunk_cost = float(jnp.sum(residuals**2))
-                else:
-                    chunk_cost = self._cost_fn_compiled(params, x_chunk, y_chunk)
+                chunk_cost = self._cost_fn_compiled(params, x_chunk, y_chunk)
             else:
-                predictions = self.normalized_model(x_chunk, *params)
-                residuals = y_chunk - predictions
-                if actual_size < len(x_chunk):
-                    mask = jnp.arange(len(x_chunk)) < actual_size
-                    residuals = jnp.where(mask, residuals, 0.0)
+                residuals = y_chunk - self.normalized_model(x_chunk, *params)
                 chunk_cost = float(jnp.sum(residuals**2))
 
             total_cost += chunk_cost

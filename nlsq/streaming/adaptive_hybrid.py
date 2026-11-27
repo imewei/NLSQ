@@ -49,7 +49,12 @@ from nlsq.precision.parameter_normalizer import (
 from nlsq.stability.guard import NumericalStabilityGuard
 from nlsq.streaming.hybrid_config import HybridStreamingConfig
 from nlsq.streaming.normal_equations import NormalEquations, cached_kernel
-from nlsq.streaming.phases.gauss_newton import clip_to_radius, scaled_norm
+from nlsq.streaming.phases.gauss_newton import (
+    clip_to_radius,
+    project_gradient,
+    reject_complex,
+    scaled_norm,
+)
 from nlsq.streaming.phases.warmup import (
     _chunked_loss,
     _clip_update_norm,
@@ -107,22 +112,6 @@ __all__ = [
 ]
 
 
-def _fill_padded_rows(x_chunk: jnp.ndarray, mask: jnp.ndarray) -> jnp.ndarray:
-    """Replace padded rows (mask == 0) with x_chunk[0] before model evaluation.
-
-    Padded rows are x=0 (jnp.pad's default) and only ever occur in the LAST
-    chunk of the lax.scan cost evaluation (pad_size < chunk_size by
-    construction, so index 0 is always real data). For models
-    singular/undefined at 0 (e.g. a/x, log(x)), evaluating them there produces
-    NaN/Inf, and NaN * 0 == NaN, so masking the residual AFTER evaluation would
-    not zero it out and would poison the accumulated cost for the whole
-    scan. x_chunk[0] is used rather than an arbitrary sentinel (e.g. 1.0)
-    because it's guaranteed to be a value the model is actually defined at.
-    """
-    mask_expanded = mask.reshape((-1,) + (1,) * (x_chunk.ndim - 1)) > 0
-    return jnp.where(mask_expanded, x_chunk, x_chunk[0])
-
-
 def _reject_legacy_callback(callback: Callable | None) -> None:
     """Raise one clear ``TypeError`` for a callback that cannot take the contract.
 
@@ -170,6 +159,12 @@ class AdaptiveHybridStreamingOptimizer:
     - **Phase 1**: L-BFGS warmup with adaptive switching to Phase 2
     - **Phase 2**: Streaming Gauss-Newton with exact J^T J accumulation
     - **Phase 3**: Denormalize parameters and transform covariance matrix
+
+    The model must be pointwise: output ``i`` depends only on ``x[i]`` and the
+    parameters. The solver evaluates it on pieces of at most ``chunk_size`` rows,
+    while ``CurveFitResult.predictions``, ``residuals`` and the statistics derived
+    from them evaluate it on all rows at once, so a batch-dependent model (e.g.
+    one that centres ``x`` by its mean) gets inconsistent results.
 
     Parameters
     ----------
@@ -298,6 +293,8 @@ class AdaptiveHybridStreamingOptimizer:
         self._residual_weights_jax: jnp.ndarray | None = None  # Per-group weights
         # Weights set via set_residual_weights() survive the next fit()'s setup.
         self._residual_weights_override: jnp.ndarray | None = None
+        # x data of the running Phase 1 warmup (residual weighting only)
+        self._warmup_x_data: jnp.ndarray | None = None
 
         # Pre-compiled Jacobian function (set up in _setup_jacobian_fn)
         # This avoids recompilation overhead in _compute_jacobian_chunk
@@ -325,6 +322,52 @@ class AdaptiveHybridStreamingOptimizer:
 
         # Telemetry token of the current warmup (None: most recent warmup)
         self._warmup_token: int | None = None
+
+    def _has_group_penalty(self) -> bool:
+        """Whether the objective carries the group-variance penalty."""
+        return bool(
+            self.config.enable_group_variance_regularization
+            and self.config.group_variance_indices
+        )
+
+    def _callback_cost(
+        self,
+        params: jnp.ndarray,
+        x_data: jnp.ndarray,
+        y_data: jnp.ndarray,
+        iteration: int,
+        objective_cost: float,
+        *,
+        is_half_ssr: bool,
+    ) -> float:
+        """The documented callback cost, ``0.5 * sum(r**2)``, at ``params``.
+
+        Parameters
+        ----------
+        params : array_like
+            Parameters in normalized space.
+        x_data, y_data : array_like
+            Full dataset.
+        iteration : int
+            Callback iteration number.
+        objective_cost : float
+            The optimizer's own cost on the same scale.
+        is_half_ssr : bool
+            True if ``objective_cost`` already is ``0.5 * sum(r**2)``.
+
+        Returns
+        -------
+        float
+            ``objective_cost``, or a fresh data pass when a callback is due and
+            the objective is weighted or penalized.
+        """
+        if (
+            is_half_ssr
+            or self._fit_callback is None
+            or iteration % max(1, self.config.callback_frequency) != 0
+        ):
+            return objective_cost
+        return 0.5 * float(self._compute_cost_only(params, x_data, y_data))
 
     def _invoke_fit_callback(
         self,
@@ -634,18 +677,26 @@ class AdaptiveHybridStreamingOptimizer:
         ------
         ValueError
             If the weights are not a non-empty 1-D real array of positive finite
-            values.
+            values, or, during Phase 1, have no entry for a group label in the
+            data being fitted. The current weights are then kept.
 
         Notes
         -----
         A call made while Phase 1 is running (e.g. from the ``fit`` callback)
         rebuilds the warmup objective and restarts L-BFGS from the current point
-        on the next iteration. Weights must be positive. The weighted MSE is computed as::
+        on the next iteration. As for any ``fit`` callback exception, a
+        ``ValueError`` raised there and not caught by the callback is logged and
+        the fit continues. Weights must be positive. The weighted MSE is computed
+        as::
 
             wMSE = sum(w[group_idx] * residuals^2) / sum(w[group_idx])
         """
-        self._residual_weights_jax = coerce_residual_weights(weights)
-        self._residual_weights_override = self._residual_weights_jax
+        new_weights = coerce_residual_weights(weights)
+        if self._warmup_x_data is not None:
+            # JAX would clamp an out-of-range label to another group's weight
+            _validate_group_labels(self._warmup_x_data, new_weights)
+        self._residual_weights_jax = new_weights
+        self._residual_weights_override = new_weights
         if not self.config.enable_residual_weighting:
             _logger.warning(
                 "set_residual_weights() has no effect while "
@@ -793,9 +844,9 @@ class AdaptiveHybridStreamingOptimizer:
 
         Notes
         -----
-        The scan cost is ONE jitted function of (params, padded data, n_points)
-        so repeated cost evaluations reuse the compiled executable. It closes
-        over the normalized model only, so it must be rebuilt per setup.
+        The scan cost is ONE jitted function of (params, x_data, y_data), so
+        repeated evaluations reuse the compiled executable. It closes over the
+        normalized model only, so it must be rebuilt per setup.
         """
         if self.normalized_model is None:
             raise RuntimeError(
@@ -804,32 +855,27 @@ class AdaptiveHybridStreamingOptimizer:
 
         normalized_model = self.normalized_model
 
-        def scan_cost(params, x_padded, y_padded, n_points, chunk_size):
-            n_chunks = x_padded.shape[0] // chunk_size
-            x_ndim = x_padded.ndim
+        def scan_cost(params, x_data, y_data, chunk_size):
+            def chunk_ssr(x_chunk, y_chunk):
+                return jnp.sum((y_chunk - normalized_model(x_chunk, *params)) ** 2)
 
-            def scan_body(carry, chunk_idx):
-                start = chunk_idx * chunk_size
-                if x_ndim == 1:
-                    x_chunk = jax.lax.dynamic_slice(x_padded, (start,), (chunk_size,))
-                else:
-                    x_chunk = jax.lax.dynamic_slice(
-                        x_padded,
-                        (start, 0),
-                        (chunk_size, x_padded.shape[1]),
-                    )
-                y_chunk = jax.lax.dynamic_slice(y_padded, (start,), (chunk_size,))
-                mask = jnp.where(start + jnp.arange(chunk_size) < n_points, 1.0, 0.0)
-                # See _fill_padded_rows: guards NaN/Inf from evaluating the
-                # model at padded rows before masking.
-                safe_x_chunk = _fill_padded_rows(x_chunk, mask)
-                residuals = y_chunk - normalized_model(safe_x_chunk, *params)
-                return carry + jnp.sum((residuals * mask) ** 2), None
+            def scan_body(total, start):
+                x_chunk = jax.lax.dynamic_slice_in_dim(x_data, start, chunk_size)
+                y_chunk = jax.lax.dynamic_slice_in_dim(y_data, start, chunk_size)
+                return total + chunk_ssr(x_chunk, y_chunk), None
 
-            total, _ = jax.lax.scan(scan_body, jnp.array(0.0), jnp.arange(n_chunks))
+            # shapes are static under jit, so these branches resolve at trace time
+            n_full = x_data.shape[0] // chunk_size
+            n_full_rows = n_full * chunk_size
+            total = jnp.array(0.0)
+            if n_full:
+                starts = jnp.arange(n_full) * chunk_size
+                total, _ = jax.lax.scan(scan_body, total, starts)
+            if n_full_rows < x_data.shape[0]:
+                total += chunk_ssr(x_data[n_full_rows:], y_data[n_full_rows:])
             return total
 
-        self._scan_cost_fn = jax.jit(scan_cost, static_argnums=(4,))
+        self._scan_cost_fn = jax.jit(scan_cost, static_argnums=(3,))
         self._cost_scan_body_compiled = True
 
         if self._effective_verbose() >= 2:
@@ -872,74 +918,11 @@ class AdaptiveHybridStreamingOptimizer:
             return platform in ("gpu", "cuda", "rocm", "tpu")
         return False  # Default to loops if no devices detected
 
-    def _get_padded_data(
-        self,
-        x_data: jnp.ndarray,
-        y_data: jnp.ndarray,
-        chunk_size: int,
-    ) -> tuple[jnp.ndarray, jnp.ndarray, int, int]:
-        """Get padded flat arrays for dynamic_slice-based scan, with caching.
-
-        Avoids pre-stacking data into (n_chunks, chunk_size, ...) arrays.
-        Instead, pads flat arrays minimally and caches them for reuse across
-        iterations (x/y data is constant, only params change).
-
-        Returns
-        -------
-        x_padded : array_like
-            Padded x data, flat (padded_size,) or (padded_size, n_features)
-        y_padded : array_like
-            Padded y data, flat (padded_size,)
-        n_points : int
-            Number of valid (non-padded) points
-        n_chunks : int
-            Number of chunks
-        """
-        cache = getattr(self, "_padded_cache", None)
-        if cache is not None:
-            c_cs, c_xp, c_yp, c_np, c_nc, c_x, c_y = cache
-            # JAX arrays are immutable and strong references prevent id reuse.
-            if (
-                c_x is x_data
-                and c_y is y_data
-                and c_cs == chunk_size
-                and isinstance(x_data, jax.Array)
-                and isinstance(y_data, jax.Array)
-            ):
-                return c_xp, c_yp, c_np, c_nc
-        n_points = x_data.shape[0]
-        n_chunks = (n_points + chunk_size - 1) // chunk_size
-        pad_size = n_chunks * chunk_size - n_points
-
-        if pad_size > 0:
-            if x_data.ndim == 1:
-                x_padded = jnp.pad(x_data, (0, pad_size))
-            else:
-                x_padded = jnp.pad(x_data, ((0, pad_size), (0, 0)))
-            y_padded = jnp.pad(y_data, (0, pad_size))
-        else:
-            x_padded = x_data
-            y_padded = y_data
-
-        self._padded_cache = (
-            chunk_size,
-            x_padded,
-            y_padded,
-            n_points,
-            n_chunks,
-            x_data,
-            y_data,
-        )
-        return x_padded, y_padded, n_points, n_chunks
-
     def clear_cache(self) -> None:
-        """Release cached padded arrays to free memory.
+        """Do nothing; kept for backward compatibility.
 
-        Call this after optimization completes or when reusing the optimizer
-        with different data. The cache is automatically invalidated when
-        data identity changes, but explicit clearing frees memory sooner.
+        The cost evaluation holds no padded copies of the data.
         """
-        self._padded_cache = None
 
     def _compute_cost_scan(
         self,
@@ -968,20 +951,11 @@ class AdaptiveHybridStreamingOptimizer:
 
         Notes
         -----
-        Uses masking to handle padding correctly for non-divisible data sizes.
+        Full chunks run under ``lax.scan``; a shorter tail is evaluated on its
+        real rows only, so every model call sees the same slice as the
+        normal-equation pass (batch-dependent models, any trailing x shape).
         """
-        chunk_size = self.config.chunk_size
-
-        # Use cached padded flat arrays + dynamic_slice
-        x_padded, y_padded, n_points, _n_chunks = self._get_padded_data(
-            x_data,
-            y_data,
-            chunk_size,
-        )
-
-        return float(
-            self._scan_cost_fn(params, x_padded, y_padded, n_points, chunk_size)
-        )
+        return float(self._scan_cost_fn(params, x_data, y_data, self.config.chunk_size))
 
     def _compute_cost_only(
         self,
@@ -1402,7 +1376,7 @@ class AdaptiveHybridStreamingOptimizer:
         when the Hessian approximation is poor.
         """
         # Denominator of the per-step telemetry rates (clip, line-search failure).
-        get_defense_telemetry().record_lbfgs_iteration()
+        step_generation = get_defense_telemetry().record_lbfgs_iteration()
 
         # Validate input parameters
         self._validate_numerics(params, context="at L-BFGS step input")
@@ -1483,6 +1457,7 @@ class AdaptiveHybridStreamingOptimizer:
                 telemetry.record_layer4_clip(
                     original_norm=original_update_norm,
                     max_norm=max_norm,
+                    generation=step_generation,
                 )
 
         new_params = optax.apply_updates(params, updates)
@@ -2029,6 +2004,19 @@ class AdaptiveHybridStreamingOptimizer:
         Operates entirely in normalized parameter space.
         Tracks best parameters throughout warmup.
         """
+        try:
+            return self._run_phase1_loop(data_source, model, p0, bounds)
+        finally:
+            self._warmup_x_data = None  # data-specific; never outlive the run
+
+    def _run_phase1_loop(
+        self,
+        data_source: Any,
+        model: Callable,
+        p0: jnp.ndarray,
+        bounds: tuple[jnp.ndarray, jnp.ndarray] | None = None,
+    ) -> dict[str, Any]:
+        """Body of :meth:`_run_phase1_warmup`, which documents it."""
         # Setup normalization if not already done
         if self.normalizer is None:
             self._setup_normalization(model, p0, bounds)
@@ -2052,11 +2040,11 @@ class AdaptiveHybridStreamingOptimizer:
 
         validate_group_variance_bounds(self.config, len(current_params))
 
-        if (
-            self.config.enable_residual_weighting
-            and self._residual_weights_jax is not None
-        ):
-            _validate_group_labels(x_data, self._residual_weights_jax)
+        if self.config.enable_residual_weighting:
+            # lets set_residual_weights() check a mid-warmup replacement
+            self._warmup_x_data = x_data
+            if self._residual_weights_jax is not None:
+                _validate_group_labels(x_data, self._residual_weights_jax)
 
         # Create loss function FIRST (needed for warm start detection)
         loss_fn = self._create_warmup_loss_fn()
@@ -2112,7 +2100,9 @@ class AdaptiveHybridStreamingOptimizer:
                     current_params, initial_step_size=initial_step
                 )
                 best_params = current_params
-                best_loss = prev_loss = float(loss_fn(current_params, x_data, y_data))
+                best_loss = prev_loss = _chunked_loss(
+                    loss_fn, current_params, x_data, y_data, self.config.chunk_size
+                )
             # _lbfgs_step returns loss_value computed at the params BEFORE the
             # step (see its docstring: "loss: Loss value before update"), while
             # the returned params are AFTER the step. Keep the pre-step point
@@ -2199,17 +2189,20 @@ class AdaptiveHybridStreamingOptimizer:
             # current_params, to keep callback telemetry internally consistent.
             # The warmup loss is a mean; 0.5 * n * loss is 0.5 * SSR (exact for the
             # default unweighted, unregularized loss), the Phase 2/TRF cost unit.
-            cb_cost = 0.5 * len(x_data) * loss_value
-            if (
-                self._fit_callback is not None
-                and self._residual_weights_jax is not None
-                and self.config.enable_residual_weighting
-                and (iteration + 1) % max(1, self.config.callback_frequency) == 0
-            ):
-                # weighted MSE is not 0.5 * SSR / n: report the documented cost
-                cb_cost = 0.5 * float(
-                    self._compute_cost_only(params_before_step, x_data, y_data)
-                )
+            cb_cost = self._callback_cost(
+                params_before_step,
+                x_data,
+                y_data,
+                iteration + 1,
+                0.5 * len(x_data) * loss_value,
+                is_half_ssr=not (
+                    self._has_group_penalty()
+                    or (
+                        self._residual_weights_jax is not None
+                        and self.config.enable_residual_weighting
+                    )
+                ),
+            )
             self._invoke_fit_callback(
                 params_before_step,
                 cb_cost,
@@ -3155,6 +3148,22 @@ class AdaptiveHybridStreamingOptimizer:
                 )
         return JTJ, JTr, total_cost
 
+    def _gradient_norm_at(
+        self,
+        params: jnp.ndarray,
+        JTJ: jnp.ndarray,
+        JTr: jnp.ndarray,
+        residual_sum_sq: float,
+        n_points: int,
+    ) -> float:
+        """Norm of ``J^T r`` at ``params``, penalized and projected as for the step."""
+        JTr = self._add_group_variance_terms(
+            params, JTJ, JTr, residual_sum_sq, n_points
+        )[1]
+        return float(
+            scaled_norm(project_gradient(params, JTr, self.normalized_bounds)[1])
+        )
+
     def _gauss_newton_iteration(
         self,
         data_source: tuple[jnp.ndarray, jnp.ndarray],
@@ -3210,25 +3219,15 @@ class AdaptiveHybridStreamingOptimizer:
             current_params, JTJ, JTr, total_cost, n_points
         )
 
-        # Active set: a variable on a bound whose descent direction (JTr) points out
-        # of the box is held fixed, as in exact_lm.free_set.
-        free = None
-        if self.normalized_bounds is not None:
-            lb, ub = self.normalized_bounds
-            at_bound = ((current_params <= lb) & (JTr <= 0)) | (
-                (current_params >= ub) & (JTr >= 0)
-            )
-            if bool(jnp.any(at_bound)):
-                free = ~at_bound
+        # Active set and projected gradient
+        free, solve_JTr = project_gradient(current_params, JTr, self.normalized_bounds)
+        gradient_norm = float(scaled_norm(solve_JTr))
 
         if free is None:
-            gradient_norm = float(scaled_norm(JTr))
-            solve_JTJ, solve_JTr = JTJ, JTr
+            solve_JTJ = JTJ
         else:
-            # Projected gradient; the step is solved over the free variables only
-            # (fixed ones get an identity row so their step component is exactly 0).
-            gradient_norm = float(scaled_norm(jnp.where(free, JTr, 0.0)))
-            solve_JTr = jnp.where(free, JTr, 0.0)
+            # The step is solved over the free variables only (fixed ones get an
+            # identity row so their step component is exactly 0).
             # The fixed rows' diagonal must be on the free curvature's scale: an
             # absolute 1.0 would dominate the solver's relative cutoff and zero
             # every free column of a small-valued problem.
@@ -3652,7 +3651,16 @@ class AdaptiveHybridStreamingOptimizer:
             }
 
         if self._stop_requested:  # stopped during Phase 1
-            return _stopped_by_callback(0, float(jnp.linalg.norm(init_JTr)))
+            return _stopped_by_callback(
+                0,
+                self._gradient_norm_at(
+                    current_params,
+                    final_JTJ,
+                    init_JTr,
+                    final_residual_sum_sq,
+                    n_points,
+                ),
+            )
 
         last_gn_error: str | None = None
         for iteration in range(self.config.gauss_newton_max_iterations):
@@ -3708,15 +3716,6 @@ class AdaptiveHybridStreamingOptimizer:
             if new_cost < self.best_cost_global:
                 self.best_cost_global = new_cost
                 self.best_params_global = new_params
-
-            # Progress callback (no-op if fit() wasn't given one)
-            self._invoke_fit_callback(
-                new_params,
-                0.5 * new_cost,  # new_cost is the SSR
-                self._callback_iter_offset + iteration + 1,
-                phase=2,
-                gradient_norm=gradient_norm,
-            )
 
             # Accept step if cost decreased
             # Save cost before step for convergence check. actual_reduction is
@@ -3777,6 +3776,49 @@ class AdaptiveHybridStreamingOptimizer:
                             f"  Stall detected: resetting trust radius to "
                             f"{trust_radius:.4f}",
                         )
+
+            # The tests below and the report describe the point this iteration
+            # ended at: not an accepted step's start, nor the retry-exhaustion
+            # 0.0 sentinel.
+            if actual_reduction > 0 or retry_exhausted:
+                gradient_norm = self._gradient_norm_at(
+                    current_params,
+                    final_JTJ,
+                    final_JTr,
+                    final_residual_sum_sq,
+                    n_points,
+                )
+
+            # Progress callback (no-op if fit() wasn't given one) with the point
+            # this iteration ended at, as TRF: never a rejected trial, so params,
+            # cost and gradient agree.
+            cb_iteration = self._callback_iter_offset + iteration + 1
+            # SSR plus any group-variance penalty
+            held_cost = (
+                new_cost
+                if actual_reduction > 0
+                else self._add_group_variance_terms(
+                    current_params,
+                    final_JTJ,
+                    final_JTr,
+                    final_residual_sum_sq,
+                    n_points,
+                )[2]
+            )
+            self._invoke_fit_callback(
+                current_params,
+                self._callback_cost(
+                    current_params,
+                    x_data,
+                    y_data,
+                    cb_iteration,
+                    0.5 * held_cost,
+                    is_half_ssr=not self._has_group_penalty(),
+                ),
+                cb_iteration,
+                phase=2,
+                gradient_norm=gradient_norm,
+            )
 
             # Save checkpoint periodically if enabled (after the accept/reject
             # update, so it holds the point this iteration ended at)
@@ -4510,8 +4552,8 @@ class AdaptiveHybridStreamingOptimizer:
             Model function with signature: ``func(x, *params) -> predictions``
         p0 : array_like
             Initial parameter guess of shape (n_params,)
-        bounds : tuple of array_like, optional
-            Parameter bounds as (lb, ub)
+        bounds : tuple of array_like or scipy.optimize.Bounds, optional
+            Parameter bounds as (lb, ub); real-valued
         sigma : array_like, optional
             Uncertainties in y_data for weighted least squares. Must be
             ``None``: any other value raises ``NotImplementedError``.
@@ -4575,12 +4617,17 @@ class AdaptiveHybridStreamingOptimizer:
         phase_timings = {}
         phase_iterations = {}
 
-        # Convert p0 to JAX array
-        p0_array = jnp.asarray(p0, dtype=jnp.float64)
+        if bounds is not None:
+            if hasattr(bounds, "lb") and hasattr(bounds, "ub"):  # scipy Bounds
+                n = np.size(p0)
+                bounds = tuple(np.broadcast_to(b, n) for b in (bounds.lb, bounds.ub))
+            for bound in bounds:
+                reject_complex(bounds=bound)
 
         # Extract data from source (currently only supports tuple)
         if isinstance(data_source, tuple) and len(data_source) == 2:
             x_data, y_data = data_source
+            reject_complex(xdata=x_data, ydata=y_data, p0=p0)
             x_data = jnp.asarray(x_data, dtype=jnp.float64)
             y_data = jnp.asarray(y_data, dtype=jnp.float64)
             if y_data.ndim == 2 and y_data.shape[1] == 1:
@@ -4596,6 +4643,7 @@ class AdaptiveHybridStreamingOptimizer:
             raise NotImplementedError(
                 "Only tuple data sources (x_data, y_data) currently supported",
             )
+        p0_array = jnp.asarray(p0, dtype=jnp.float64)
 
         absolute_sigma = coerce_absolute_sigma(absolute_sigma)
         # Paths that skip check_finite would otherwise return success=True at p0
@@ -4662,6 +4710,16 @@ class AdaptiveHybridStreamingOptimizer:
         # Same reasoning: otherwise a second fit() appends to the first fit's
         # history (and, pre-copy, mutated the first result's diagnostics).
         self.phase_history.clear()
+        # Per-fit checkpoint/tournament state: a prior fit's arrays have its
+        # parameter count and make this fit's checkpoints unreadable.
+        self.normalized_params = None
+        self.phase1_optimizer_state = None
+        self.phase2_JTJ_accumulator = None
+        self.phase2_JTr_accumulator = None
+        self.multistart_candidates = None
+        self.tournament_selector = None
+        self.multistart_best_candidate = None
+        self.multistart_diagnostics = None
 
         # Progress callback, invoked from Phase 1/2 loops via
         # _invoke_fit_callback() every config.callback_frequency iterations.
@@ -4670,9 +4728,6 @@ class AdaptiveHybridStreamingOptimizer:
         self._fit_callback = callback
         self._stop_requested = False
         self._callback_iter_offset = 0
-
-        # Drop retained data before starting a new fit.
-        self._padded_cache = None
 
         # ============================================================
         # Phase 0: Setup Normalization

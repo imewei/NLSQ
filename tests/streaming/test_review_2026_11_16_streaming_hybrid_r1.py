@@ -852,17 +852,26 @@ def test_memory_decision_is_made_on_every_call_not_once_per_shape(via):
     loss_fn = _recording_loss(seen)
     if via == "chunked_loss_fn":
         fn = chunked_loss_fn(loss_fn, chunk)
+        grad = jax.grad(fn)
     else:
         vg, _upd = lbfgs_step_fns(loss_fn, optax.lbfgs(), chunk)
         fn = lambda p, x, y: vg(p, x, y)[0]
+        grad = lambda p, x, y: vg(p, x, y)[1]
+
+    def checkpointed():  # a new function each time: make_jaxpr caches by identity
+        fresh = lambda *a: grad(*a)  # noqa: PLW0108
+        return "remat" in str(jax.make_jaxpr(fresh)(p, x, y))
 
     with memory_context(MemoryConfig(memory_limit_gb=8.0, safety_factor=0.8)):
         v_full = fn(p, x, y)
-    assert max(seen) == n  # the whole batch fits in 8 GB
-    seen.clear()
+        # the whole batch fits in 8 GB: no checkpoint recomputation
+        assert not checkpointed()
+        grad(p, x, y)
     with memory_context(MemoryConfig(memory_limit_gb=0.1, safety_factor=0.8)):
         v_chunk = fn(p, x, y)  # same shapes, tighter budget
-    assert seen and max(seen) <= chunk, seen
+        assert checkpointed()
+        grad(p, x, y)
+    assert seen and max(seen) <= chunk, seen  # chunk-local objective in both
     assert float(v_full) == pytest.approx(float(v_chunk), rel=1e-12)
 
     # no recompilation under an unchanged context, in either mode
@@ -874,13 +883,14 @@ def test_memory_decision_is_made_on_every_call_not_once_per_shape(via):
         fn(p, x, y)
         fn(p, x, y)
     assert seen == []
-    del jax
 
 
 # --- one memory decision per L-BFGS step; no accumulation across fits ----------------
 
 
 def test_lbfgs_step_fns_use_the_decision_passed_in():
+    import jax
+
     from nlsq.streaming.phases.warmup import lbfgs_step_fns
 
     seen = []
@@ -889,11 +899,18 @@ def test_lbfgs_step_fns_use_the_decision_passed_in():
     x = jnp.linspace(0.0, 1.0, 5000)
     y = 2 * x
     p = jnp.array([1.0, 0.0])
+    state = optax.lbfgs().init(p)
     for full in (True, False):
-        seen.clear()
         _v, g = vg(p, x, y, full=full)
-        upd(g, optax.lbfgs().init(p), p, _v, x, y, full=full)
-        assert (max(seen) == 5000) is full, (full, seen)
+        upd(g, state, p, _v, x, y, full=full)
+        for jaxpr in (
+            jax.make_jaxpr(lambda p, f=full: vg(p, x, y, full=f))(p),
+            jax.make_jaxpr(
+                lambda p, f=full, g=g, v=_v: upd(g, state, p, v, x, y, full=f)
+            )(p),
+        ):
+            assert ("remat" in str(jaxpr)) is (not full), full
+    assert max(seen) <= 1000, seen
 
 
 @pytest.mark.parametrize("which", ["adaptive", "warmup_phase"])

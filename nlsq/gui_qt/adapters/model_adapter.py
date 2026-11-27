@@ -194,6 +194,35 @@ def get_model(model_type: str, config: dict[str, Any]) -> Callable:
     raise ValueError(f"Unknown model type: {model_type!r}")
 
 
+def fitted_param_names(model: Callable | None, result: Any) -> list[str]:
+    """Names for the fitted parameters of ``result``.
+
+    Parameters
+    ----------
+    model : callable or None
+        Model function.
+    result : object or None
+        Fit result holding the parameters as ``x`` or ``popt``.
+
+    Returns
+    -------
+    list[str]
+        One name per fitted parameter: the model's names, without those the fit
+        left at their defaults, padded with ``c{i}`` (varargs models such as
+        ``lambda x, *c`` expose none). All of the model's names when ``result``
+        holds no parameters.
+    """
+    names = [] if model is None else list(get_model_info(model).get("param_names", []))
+    popt = getattr(result, "x", None)
+    if popt is None:
+        popt = getattr(result, "popt", None)
+    if popt is None:
+        return names
+    del names[len(popt) :]  # e.g. ``offset=5`` after a one-value p0: not fitted
+    names.extend(f"c{i}" for i in range(len(names), len(popt)))
+    return names
+
+
 def get_model_info(model: Callable) -> dict[str, Any]:
     """Extract parameter information from a model function.
 

@@ -48,7 +48,7 @@ def _sanitize_nonfinite(obj: Any) -> Any:
     emits them by default (allow_nan=True), which breaks strict parsers.
 
     Handles: Python float, numpy scalars (np.floating), numpy arrays (converted
-    to list first so elements are walked), dicts, and lists.
+    to list first so elements are walked), dicts, lists, and tuples (as lists).
     Does not handle other numpy types (np.integer etc.) — those serialize cleanly.
     Non-numpy array-likes (``jax.Array``) are converted via ``np.asarray`` first.
     """
@@ -63,7 +63,7 @@ def _sanitize_nonfinite(obj: Any) -> Any:
         return _sanitize_nonfinite(obj.tolist())
     if isinstance(obj, dict):
         return {k: _sanitize_nonfinite(v) for k, v in obj.items()}
-    if isinstance(obj, list):
+    if isinstance(obj, (list, tuple)):
         return [_sanitize_nonfinite(v) for v in obj]
     return obj
 
@@ -75,7 +75,8 @@ def _atomic_write(path: Path, text: str, newline: str | None = None) -> None:
     # shortcut: mode is sampled by stat() then applied before replace(); an uncoordinated
     # second process chmod/replacing the destination in between wins or loses the mode.
     # Upgrade to a shared lock file (or always-0600 exports) if exports become sensitive.
-    tmp = str(path.parent / f".{path.name}.{secrets.token_hex(8)}.tmp")
+    # not derived from path.name: a name near NAME_MAX would make the temp name too long
+    tmp = str(path.parent / f".nlsq-{secrets.token_hex(8)}.tmp")
     try:
         existing_mode = stat.S_IMODE(path.stat().st_mode)
     except FileNotFoundError:
@@ -417,6 +418,13 @@ class ResultExporter:
                             "rmse and r_squared omitted"
                         )
                         return statistics
+                    if sigma_arr.ndim:
+                        # sigma=inf rows have zero weight: not part of the sample
+                        used = ~np.isinf(sigma_arr)
+                        residuals, sigma_arr = residuals[used], sigma_arr[used]
+                        ydata = result.get("ydata")
+                        if ydata is not None and np.shape(ydata) == used.shape:
+                            result = {**result, "ydata": np.asarray(ydata)[used]}
                     residuals = residuals * sigma_arr
 
                 # RMSE

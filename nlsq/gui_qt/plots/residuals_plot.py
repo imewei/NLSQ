@@ -292,9 +292,9 @@ class ResidualsPlotWidget(QWidget):
         finite_mask = np.isfinite(residuals)
         finite_residuals = residuals[finite_mask]
         if finite_residuals.size > 0:
-            std = np.std(finite_residuals)
+            std = population_std(finite_residuals)
             if std > 0:
-                normalized = np.abs(residuals) / (2 * std)
+                normalized = np.abs(residuals) / std / 2  # 2 * std can overflow
             else:
                 max_val = np.max(np.abs(finite_residuals))
                 normalized = (
@@ -362,7 +362,7 @@ class ResidualsPlotWidget(QWidget):
 
         return {
             "mean": float(np.mean(finite_residuals)),
-            "std": float(np.std(finite_residuals)),
+            "std": population_std(finite_residuals),
             "min": float(np.min(finite_residuals)),
             "max": float(np.max(finite_residuals)),
             "median": float(np.median(finite_residuals)),

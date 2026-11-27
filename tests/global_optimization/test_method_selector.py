@@ -116,9 +116,10 @@ class TestMethodSelectorSelect:
             "nlsq.global_optimization.method_selector.is_evosax_available",
             return_value=False,
         ):
-            method = selector.select(
-                requested_method="cmaes", lower_bounds=lower, upper_bounds=upper
-            )
+            with pytest.warns(UserWarning, match="evosax not installed"):
+                method = selector.select(
+                    requested_method="cmaes", lower_bounds=lower, upper_bounds=upper
+                )
             assert method == "multi-start"
 
     def test_select_explicit_multi_start(self) -> None:
@@ -223,6 +224,7 @@ class TestMethodSelectorLogging:
                 "nlsq.global_optimization.method_selector.is_evosax_available",
                 return_value=False,
             ),
+            pytest.warns(UserWarning, match="evosax not installed"),
         ):
             selector.select(
                 requested_method="cmaes", lower_bounds=lower, upper_bounds=upper

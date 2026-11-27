@@ -217,10 +217,14 @@ class PerturbInitialGuessStrategy(FallbackStrategy):
         -------
         dict
             Copy of ``kwargs`` with ``p0`` replaced by a perturbed value clipped
-            to ``bounds``; unchanged once ``max_perturbations`` is reached.
+            to ``bounds``; unchanged once ``max_perturbations`` is reached, or
+            when ``p0`` is ``None`` or a string such as ``"auto"``.
         """
         modified = kwargs.copy()
-        p0 = np.array(modified.get("p0", [1.0]))
+        p0 = modified.get("p0", [1.0])
+        if p0 is None or isinstance(p0, str):
+            return modified
+        p0 = np.array(p0)
 
         if self.perturbation_count < self.max_perturbations:
             # Add random noise scaled by parameter magnitude (additive for p0=0)
@@ -348,8 +352,9 @@ class AddParameterBoundsStrategy(FallbackStrategy):
         dict
             Copy of ``kwargs`` with ``bounds`` set to the inferred box and
             ``_invented_bounds`` set to ``True``. Returned without those
-            changes when non-default bounds are already present or ``_xdata``
-            / ``_ydata`` are missing.
+            changes when non-default bounds are already present, ``p0`` is
+            ``None`` or a string such as ``"auto"``, or ``_xdata`` / ``_ydata``
+            are missing.
         """
         modified = kwargs.copy()
 
@@ -367,12 +372,13 @@ class AddParameterBoundsStrategy(FallbackStrategy):
             if not is_default:
                 return modified  # Already has bounds
 
-        p0 = np.array(modified.get("p0", [1.0]))
+        p0 = modified.get("p0", [1.0])
         xdata = modified.get("_xdata")  # Internal use
         ydata = modified.get("_ydata")  # Internal use
 
-        if xdata is None or ydata is None:
-            return modified  # Can't infer without data
+        if p0 is None or isinstance(p0, str) or xdata is None or ydata is None:
+            return modified  # Can't infer without a start and data
+        p0 = np.array(p0)
 
         # enforce_positivity=False: p0 may be the auto-filled ones(n), which says
         # nothing about the sign of the true parameters.
@@ -1005,6 +1011,11 @@ class FallbackOrchestrator:
         for strategy in self.strategies:
             strategy.reset()
 
+        # This object is the fallback loop: forwarding curve_fit's own fallback
+        # options would nest another one inside every attempt.
+        for key in ("fallback", "max_fallback_attempts", "fallback_verbose"):
+            kwargs.pop(key, None)
+
         # Inject xdata/ydata for strategies that need it
         kwargs["_xdata"] = xdata
         kwargs["_ydata"] = ydata
@@ -1055,6 +1066,9 @@ class FallbackOrchestrator:
             n_params = _n_params_from_signature(f)
             if n_params >= 1:
                 kwargs["p0"] = np.ones(n_params)
+            elif p0 is None:
+                # Explicit None: strategies must not invent a parameter count.
+                kwargs["p0"] = None
 
         return self._try_strategies(
             curve_fit, f, xdata, ydata, kwargs, best, last_exception, caller_loss

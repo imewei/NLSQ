@@ -7,6 +7,148 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Covariance of a rank-deficient Jacobian** (#94). `curve_fit` could return a finite covariance that was wrong by more
+  than 1000x (round-off in the computed null vector, divided by a small column norm, hid the error from the acceptance
+  checks), and rejected some covariances that are well defined. The covariance is now rebuilt from independent Jacobian
+  columns and the linear dependency of the others, and is returned only if it holds to 1e-4 when the part below the rank
+  cutoff is removed, under the residual of that dependency and under a sampled set of rounding-level perturbations;
+  otherwise it is all-`inf` with an `OptimizeWarning`. Behaviour changes: duplicated or exactly dependent parameters
+  (for example summed amplitudes) get a finite covariance in more cases; some near-degenerate fits that returned a
+  finite covariance now return all-`inf`, for example two almost equal exponential rates. The rank-deficient path now
+  needs several host copies of the Jacobian.
+
+- **Utilities, caching, results** (review 2026-11-26): `fit(workflow="hpc")` honours
+  `sampler`, `center_on_p0` and `scale_factor`; `prediction_interval()` returns `inf`
+  rather than `NaN` for `sigma=inf` rows of an exact fit; 0-dimensional `xdata` raises
+  `ValueError`; `InputValidator` accepts tuple-of-list `xdata`, no longer crashes on
+  complex `ydata` or array `args`, and no longer warns for `ftol=0`; the adaptive memory
+  TTL never goes below `memory_cache_ttl`; saving iteration history with array metrics
+  works; `get_logger("x")` and `get_logger("nlsq.x")` return one logger;
+  `large_dataset_context` no longer leaks memory settings.
+- **GUI fitting and data loading** (review 2026-11-26): `workflow="hpc"` without finite bounds now runs
+  multi-start, in both the fit and the exported script; setting an `hpc` workflow no longer resets it to `auto`; a
+  new file or clipboard table starts in 1-D column mode; Apply records the data file name; data with three or more
+  x coordinates gets one column per coordinate; varargs models fill the results table.
+- **GUI config, recovery and plots** (review 2026-11-26): blank YAML subsections (other than `data.columns`) are treated
+  as absent instead of crashing; NumPy `p0` and bounds no longer break YAML export, script export or the parameter
+  table; `merge_configs(fields=...)` copies default values; autosave keeps integer values of float settings and rejects
+  empty arrays; the residual standard deviation is accurate for large offsets and tiny spreads.
+- **Core solver weighting and losses** (review 2026-11-26): integer and `float16` `f_scale` no longer overflow the
+  robust-loss objective, and the robust-loss kernels compute `float16`/`bfloat16` residuals in float32; a masked fit
+  with a covariance factor equals dropping the excluded observations and factors only the retained rows; `transform`
+  accepts array-likes and rejects bad shapes; complex `x0`, `x_scale`, bounds, `f_scale`, transforms and sparse-helper
+  parameters raise instead of losing the imaginary part; `LeastSquares.least_squares` accepts plain lists for
+  `xdata`/`ydata` (list observations raised, and a masked list predictor produced NaN Jacobians); a `data_mask` now also
+  protects `(X, Y)` coordinate tuples and lists from non-finite derivatives at excluded rows, and a plain tuple of
+  numbers is accepted as `xdata`.
+- **Trust-region solvers** (review 2026-11-26): bounded `cg`/`lsmr` no longer allocates a dense n-by-n diagonal;
+  `sparsity_detected["solver"]` reports `"dense"`, and `tr_solver="sparse"` warns that it is not implemented and names
+  the fallback that runs (dense SVD, or conjugate-gradient `lsmr` if the memory check rejects the dense solver).
+- **Exact streaming LM** (review 2026-11-26): a parameter whose Jacobian column is zero at the start no longer keeps the
+  placeholder damping value as its curvature; complex `xdata`, `ydata`, `sigma`, `p0` and `bounds` are rejected instead
+  of truncated to their real parts, including object arrays moved to the accelerator and `bounds` on the in-memory
+  `curve_fit_large` route; each chunk-factory iterator is closed when its pass ends, or when a pass or its setup fails
+  (do not reuse one self-iterator whose `close()` makes it unreadable).
+- **Chunked large-dataset fitting** (review 2026-11-26): the pooled residual variance includes the gradient term, so
+  `pcov` is no longer understated when a chunk optimum sits on a bound; a callback stop ends a multi-chunk fit
+  (`success=False`, `status=-2`, partial result with a warning); a one-chunk fit stopped by a callback keeps `status=-2`
+  and the stop message (`success=True`, as `curve_fit`) and warns; `compute_covariance=False` on a multi-chunk
+  `LargeDatasetFitter` fit returns the combined estimate with `pcov=None` instead of the last chunk's fit; an
+  overlapping chunked fit on one `LargeDatasetFitter` raises `RuntimeError`; complex `p0` raises `TypeError`; the model
+  preflight passes JAX arrays and accepts a constant model returning shape `(1,)`, as `curve_fit` does; `p0="auto"`
+  works on the exact, chunked and hybrid large-data paths and in `LargeDatasetFitter` (it crashed at or above
+  `size_threshold`); `LargeDatasetFitter` treats tuple and list data as arrays (a coordinate tuple skipped chunking)
+  and, with `exact_lm_fit` and the strategies, accepts `scipy.optimize.Bounds`; the estimate honours `data_mask` and
+  `nan_policy` from strategy options, and with a chunk factory or a lazy source (memmap, HDF5, Zarr) `p0="auto"` raises
+  `ValueError` rather than reading it whole.
+- **Hybrid streaming objective** (review 2026-11-26): the scan and loop cost, standalone Gauss-Newton and both L-BFGS
+  warmup memory modes evaluate the model on the same unpadded `chunk_size` slices; `loop_strategy="scan"` accepts
+  tensor-valued predictors; standalone Gauss-Newton and orchestrator statistics describe the returned parameters.
+- **Hybrid streaming inputs and state** (review 2026-11-26): complex `xdata`, `ydata` and `p0` raise `ValueError`; a
+  reused optimizer no longer writes unreadable checkpoints; standalone `WarmupPhase` applies configured residual
+  weights; the callback `cost` excludes the group-variance penalty; the warm-start and step-clipping rates stay within
+  0-100% across `reset()`. Documented that hybrid streaming needs a pointwise model.
+- **Hybrid streaming reporting and callbacks** (review 2026-11-26): the Gauss-Newton final gradient norm, gradient
+  convergence test and Phase 2 callback now describe the accepted point, with the group penalty and active bounds
+  applied, so a fit may stop one iteration earlier and the callback no longer reports rejected trial points;
+  `set_residual_weights` during warmup rejects an array with no weight for a group in the data (it was silently given
+  another group's weight); a telemetry reset no longer counts the previous step's clip; the standalone phases accept
+  list starting points; `AdaptiveHybridStreamingOptimizer.fit` accepts `scipy.optimize.Bounds` and rejects complex
+  bounds (their imaginary part was dropped).
+- **Fit workflows and initialization** (review 2026-11-26): `compute_covariance=False` on chunked `fit()` workflows
+  returns the combined estimate with `pcov=None` instead of the last chunk's fit; hybrid streaming routes raise for
+  `return_eval`/`timeit` (and, under multi-start, `full_output` and `compute_covariance=False`) instead of ignoring
+  them; `p0="auto"`, `estimate_p0`, `auto_bounds` and the multi-start heuristics skip `sigma=inf` rows; built-in models
+  accept list and tuple `x`; docstrings state that only the lower triangle of a 2-D `sigma` is read, as in SciPy.
+- **Global optimization and precision** (review 2026-11-26): CMA-ES bound transforms stay inside the bounds and keep
+  precision near the upper bound; CMA-ES rejects a `sigma` that is not a scalar, a covariance matrix or shaped like
+  `ydata`, instead of silently broadcasting it; tournament selection ignores `sigma=inf` rows (even where `y` or the
+  model is non-finite) and skips batches made only of them; CMA-ES checkpoints record the JAX PRNG implementation so a
+  resume under another default continues the same random stream (older checkpoints load as before);
+  `ParameterNormalizer` gives a zero `p0` a positive scale with x64 disabled; `analyze_bounds_quality` no longer wraps
+  integer bounds; an explicit `method="cmaes"` that falls back to multi-start now warns; CMA-ES accepts a constant model
+  returning shape `(1,)`; CMA-ES data chunking rejects a batch-dependent model that returns a single value (it was
+  fitted block by block); the missing-evosax message no longer names a nonexistent `nlsq[global]` extra; a BIPOP
+  stagnation streak with fewer than two finite candidates still restarts but is no longer reported as `ftol`
+  convergence; tournament selection accepts constant models returning shape `(1,)`, so streaming multi-start no longer
+  falls back to `p0`; `analyze_bounds_quality` reports an infinite bound at `p0 == 0` as loose (ratio `inf`), not `nan`;
+  `transform_to_bounds` accepts lists and integer arrays; multi-start `timeit=True` results include
+  `multistart_diagnostics`; NaN/Inf rows no longer disable outlier detection or flag clean data as noisy in algorithm
+  selection; the `TournamentSelector` checkpoint examples open files in binary mode; CMA-ES moves a `p0` inwards only
+  when it lies on or beyond a bound, so a valid start near one end of wide bounds is no longer replaced by a point 1%
+  inside.
+- **Stability** (review 2026-11-26): `regularize_hessian` keeps float32/float64 input dtype and returns a
+  Cholesky-factorable matrix for large-norm indefinite or singular input; `check_and_fix_jacobian` accepts NumPy and
+  integer arrays; `apply_automatic_fixes` rescales data containing NaN/Inf and keeps infinite `p0` entries;
+  `check_problem_stability` computes data ranges and the 1-D condition number from finite entries.
+- **Fallback and recovery** (review 2026-11-26): `FallbackOrchestrator` no longer nests fallback loops or invents a
+  parameter count for variadic models without `p0`; `OptimizationRecovery` accepts scalar results, keeps a scalar start
+  scalar (also with one-element bounds) and sanitizes non-finite starts in `"numerical"` recovery.
+- **Diagnostics** (review 2026-11-26): non-finite gradients no longer trigger false vanishing, imbalance or stagnation
+  findings; an invalid plugin issue under warnings-as-errors no longer discards the plugin's valid issues; health
+  reports with complex plugin data serialize to strict JSON.
+- **GUI results and export** (review 2026-11-26): a constant model (scalar or length-1 output) plots and exports;
+  parameters left at their defaults are no longer listed (JSON and CSV exports reported them as 0.0).
+- **GUI data loading and script export** (review 2026-11-26): editing sigma on a restored multi-predictor session no
+  longer drops predictors, and dropping them by changing X is announced; YAML `csv`/`ascii` parsing options are honoured
+  through the CLI loader, and a workflow without `data.format` auto-detects instead of inheriting the previous import's
+  format; the exported script runs the custom model in its own module, so its imports and variables no longer collide
+  with the script's, and keeps a one-row `(1, n)` predictor matrix instead of flattening it and fitting different
+  values.
+- **Utilities, results and config** (second review 2026-11-26): nested `memory_context` / `large_dataset_context` blocks
+  restore both configs; saved iteration history keeps every column when names collide with each other or with `np.savez`
+  arguments; `prediction_interval` works without stored `xdata` and with zero-weight rows (`sigma=inf`), and for 1-D
+  `xdata` returns an infinite interval at a zero-weight-only predictor in any query order; constant models returning
+  shape `(1,)` give per-point predictions and intervals; full-mode validation accepts boolean observations and re-checks
+  the model when `xdata` values, container type or mask change; fit results, GUI results and exports, and CLI figures
+  evaluate JAX-only models (e.g. `x.at[...]`) on stored NumPy predictors; a metric recorded as `None` in the iteration
+  history is saved as `NaN` instead of making an object column `np.load` cannot read.
+- **Core fit** (second review 2026-11-26): `auto_bounds=True` with `nan_policy='omit'` no longer infers bounds from rows
+  with NaN `sigma`; a callback stop is no longer followed by an `auto_bounds` refit (an `OptimizeWarning` reports a
+  parameter left on an inferred bound); the memory-selected chunked workflow caps `max_chunk_size` at the planned size,
+  so such fits may combine several chunks; the configured hybrid route rejects any false `compute_covariance`;
+  `return_eval=True` returns one value per point for a shape-`(1,)` model on multi-start and auto-chunked routes; the
+  skipped-rescaling warning uses the finite data range; built-in models accept any numeric sequence, and zero-weight
+  checks no longer copy a 2-D `sigma`; `fit()` with a chunked workflow now raises `RuntimeError` on a hard failure
+  (invalid data or options, a crashing model) instead of returning `p0` with `success=False`; `fit()` warns when a
+  chunked or hybrid streaming workflow ignores `compute_diagnostics`, `auto_bounds`, `stability`, `fallback` or
+  `multistart`; the removed `cmaes-global` preset's migration snippet uses `CMAESConfig(max_generations=...)`.
+- **CLI** (review 2026-11-26): CSV missing-value markers such as `-9999` apply to every column (they could enter the fit
+  as data); RMSE and R² skip `sigma=inf` rows, `validation.min_points` no longer counts them, and a model's
+  `estimate_p0` no longer sees them; small HDF5 datasets that hold only a user fill value load; long result file names
+  can be written; only the active format's section makes data 2-D, and a `columns` section no longer blocks NPZ/HDF5
+  loads; each audit log file receives only its own records, once, and is open only while a record is written (a failed
+  write is logged with the record text); JSON log lines contain no `NaN`/`Infinity`, including inside tuples; the
+  printed next-step command quotes file names and handles names starting with `-`; the `nature` style draws no grid
+  unless asked, and a disabled main-plot grid overrides a Matplotlib style that enables it; CLI figures treat a length-1
+  model output as a constant; the custom-model template describes when `estimate_p0` runs.
+- **CLI output and workflow options** (review 2026-11-26): `nlsq fit --output PATH --stdout` writes the file as well as
+  printing (the path was dropped); bare `visualization.formats` and `visualization.font` keys use the defaults instead
+  of failing the run or the plots; changing `CLILogger.verbosity` after logging is set up updates the console and no
+  longer drops records from the log file.
+
 ## [0.8.1] - 2026-11-21
 
 ### Fixed

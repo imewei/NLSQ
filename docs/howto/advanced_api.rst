@@ -85,17 +85,22 @@ Sparse Jacobian Optimization
 NLSQ auto-detects Jacobian sparsity internally rather than accepting a
 user-supplied pattern -- ``curve_fit``'s ``jac_sparsity`` parameter is
 accepted for SciPy-compatibility but ignored (a ``UserWarning`` is raised).
-For models with sparse Jacobian structure, request the sparse solver
-explicitly instead:
+No sparse trust-region solver is implemented:
+``tr_solver="sparse"`` warns and runs the dense exact solver, or the
+conjugate-gradient ``"lsmr"`` solver if the memory check rejects the dense one.
+For problems with many parameters, the matrix-free iterative solver ``tr_solver="cg"`` is available:
 
 .. code:: python
 
-   popt, pcov = curve_fit(complex_model, x, y, p0=p0, tr_solver="sparse")
+   popt, pcov = curve_fit(complex_model, x, y, p0=p0, tr_solver="cg")
 
 Adaptive Hybrid Streaming
 -------------------------
 
-For huge datasets that require streaming Gauss-Newton updates:
+For huge datasets that require streaming Gauss-Newton updates. The model must
+be pointwise (output ``i`` depends only on ``x[i]`` and the parameters), because
+the solver evaluates it chunk by chunk and the result object evaluates it on all
+rows at once:
 
 .. code:: python
 

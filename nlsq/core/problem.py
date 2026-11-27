@@ -291,7 +291,7 @@ def _real_weights(sigma: Any) -> np.ndarray | None:
         raw = np.asarray(sigma)
         if raw.dtype.kind in "cMm" or has_complex(raw):
             return None
-        return raw.astype(float)
+        return raw.astype(float, copy=False)  # callers only read it
     except (TypeError, ValueError):
         return None
 
@@ -379,6 +379,8 @@ def reject_all_zero_weight(sigma: Any, data_mask: Any = None) -> None:
             if np.isinf(s) and (data_mask is None or np.any(np.asarray(data_mask))):
                 raise ValueError(_ALL_ZERO_WEIGHT_MSG)
             return
+        if s.ndim != 1:  # a covariance matrix has no zero-weight rows
+            return
         mask = (
             np.ones(s.shape, bool) if data_mask is None else np.asarray(data_mask, bool)
         )
@@ -386,7 +388,7 @@ def reject_all_zero_weight(sigma: Any, data_mask: Any = None) -> None:
         if exc.args == (_ALL_ZERO_WEIGHT_MSG,):
             raise
         return
-    if s.ndim != 1 or s.shape != mask.shape:
+    if s.shape != mask.shape:
         return
     n_used = int(mask.sum())
     if n_used > 0 and zero_weight_rows(s, mask) == n_used:
@@ -403,9 +405,10 @@ def rows_used_by_fit(
 ) -> tuple[Any, Any]:
     """``(xdata, ydata)`` restricted to the rows the fit will use, for ``p0='auto'``.
 
-    Drops rows excluded by ``data_mask`` and, for ``nan_policy='omit'``, rows with
-    non-finite x, y or 1-D sigma. Inputs that are not row-aligned are returned
-    unchanged (the fit's own validation reports them).
+    Drops rows excluded by ``data_mask``, rows with an infinite 1-D ``sigma``
+    entry (zero weight) and, for ``nan_policy='omit'``, rows with non-finite x, y
+    or 1-D sigma. Inputs that are not row-aligned are returned unchanged (the
+    fit's own validation reports them).
 
     Parameters
     ----------
@@ -414,7 +417,8 @@ def rows_used_by_fit(
     ydata : array_like
         Dependent variable data.
     sigma : array_like, optional
-        Uncertainties in ``ydata``; a non-finite 1-D entry drops its row when
+        Uncertainties in ``ydata``; an infinite 1-D entry drops its row (unless
+        that would leave no rows), and any non-finite one does when
         ``nan_policy='omit'``.
     data_mask : array_like, optional
         Boolean mask of the rows to keep; ignored if its shape differs from
@@ -444,6 +448,13 @@ def rows_used_by_fit(
                 keep &= mask
         if nan_policy == "omit":
             keep &= _omit_valid_mask(xa, ya, sigma, points_axis_last)
+        # shape first: converting a 2-D covariance sigma would copy all of it
+        aligned = sigma is not None and np.shape(sigma) == ya.shape
+        s = _real_weights(sigma) if aligned else None
+        if s is not None:
+            weighted = keep & ~np.isinf(s)
+            if weighted.any():  # else the fit's all-zero-weight check reports it
+                keep = weighted
     except (TypeError, ValueError):
         return xdata, ydata
     if keep.all():
@@ -926,6 +937,8 @@ def _validate_data_lengths(
     """
     m = len(ydata)
     xdims = xdata.ndim
+    if not isinstance(xdata, tuple) and getattr(xdata, "ndim", None) == 0:
+        raise ValueError("xdata must be at least 1-dimensional")
     xlen = len(xdata) if xdims == 1 or not points_axis_last else xdata.shape[-1]
     if xlen != m:
         hint = ""

@@ -37,6 +37,7 @@ import numpy as np
 from scipy import stats
 
 from nlsq.cli.errors import ConfigError, cfg_get
+from nlsq.result.curve_fit_result import call_model
 
 # =============================================================================
 # Style Presets Dictionary
@@ -179,6 +180,25 @@ def check_filename_prefix(prefix: Any) -> None:
             f"visualization.filename_prefix must be a plain file name, got {text!r}",
             suggestion="Remove path separators and '..'; use output_dir for folders",
         )
+
+
+def _broadcast_constant(y: Any, shape: tuple[int, ...]) -> np.ndarray:
+    """Spread a size-1 model output over ``shape``, as the optimizer does.
+
+    Parameters
+    ----------
+    y : array_like
+        Model output.
+    shape : tuple of int
+        Shape of the points the model was evaluated at.
+
+    Returns
+    -------
+    numpy.ndarray
+        ``y`` broadcast to ``shape`` when it holds one value, else unchanged.
+    """
+    arr = np.asarray(y)
+    return np.broadcast_to(arr.reshape(()), shape) if arr.size == 1 else arr
 
 
 def _field(result: Any, key: str) -> Any:
@@ -356,11 +376,11 @@ class FitVisualizer:
 
         # Override with config-specific font settings if provided
         font_config = config.get("font") or {}
-        if "family" in font_config:
+        if font_config.get("family") is not None:
             rc["font.family"] = font_config["family"]
-        if "size" in font_config:
+        if font_config.get("size") is not None:
             rc["font.size"] = font_config["size"]
-        if "math_fontset" in font_config:
+        if font_config.get("math_fontset") is not None:
             rc["mathtext.fontset"] = font_config["math_fontset"]
         return rc
 
@@ -572,10 +592,8 @@ class FitVisualizer:
             order = None  # set when drawn at the observed x (sorted for the line)
             x_eval = x_fit  # where the model (and its band) are evaluated
             try:
-                y_fit = model(x_fit, *popt)
-                if np.ndim(y_fit) == 0:  # constant model: broadcast like the fit does
-                    y_fit = np.broadcast_to(np.asarray(y_fit), x_fit.shape)
-                elif np.shape(y_fit) != x_fit.shape:
+                y_fit = _broadcast_constant(call_model(model, x_fit, popt), x_fit.shape)
+                if y_fit.shape != x_fit.shape:
                     raise ValueError("model output does not follow the grid")
             except Exception:
                 # A model tied to the data length cannot run on a dense grid:
@@ -585,7 +603,9 @@ class FitVisualizer:
                     xdata
                 )  # observation order: the model may depend on it
                 x_fit = x_eval[order]
-                y_obs = np.asarray(model(np.asarray(xdata), *popt))
+                y_obs = _broadcast_constant(
+                    call_model(model, np.asarray(xdata), popt), np.shape(xdata)
+                )
                 if y_obs.shape != np.shape(xdata):  # nothing sensible to draw
                     raise ValueError(
                         f"model returned shape {y_obs.shape} for {np.shape(xdata)} "
@@ -649,8 +669,15 @@ class FitVisualizer:
             ax.set_title(main_config["title"])
 
         # Grid
-        if cfg_get(main_config, "show_grid", True):
-            ax.grid(True, alpha=cfg_get(main_config, "grid_alpha", 0.3))
+        preset = STYLE_PRESETS.get(
+            cfg_get(config, "style", "publication"), STYLE_PRESETS["publication"]
+        )
+        if cfg_get(main_config, "show_grid", preset["grid"]):
+            # grid-less presets store alpha 0, which would hide a requested grid
+            alpha = cfg_get(main_config, "grid_alpha", preset["grid_alpha"] or 0.3)
+            ax.grid(True, alpha=alpha)
+        else:  # the surrounding Matplotlib style may have turned it on
+            ax.grid(False, which="both")
 
         # Legend
         legend_config = main_config.get("legend") or {}
@@ -953,7 +980,7 @@ class FitVisualizer:
         ydata = data.get("ydata")
         if popt is not None and xdata is not None and ydata is not None:
             try:
-                y_fit = model(np.asarray(xdata), *np.asarray(popt))
+                y_fit = call_model(model, np.asarray(xdata), np.asarray(popt))
                 return np.asarray(ydata) - np.asarray(y_fit)
             except Exception:
                 pass

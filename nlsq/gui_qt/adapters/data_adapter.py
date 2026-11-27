@@ -672,7 +672,16 @@ def compute_statistics(
         - "x_mean", "y_mean": float - Mean values
         - "x_std", "y_std": float - Standard deviations
         - "sigma_min", "sigma_max": float - Sigma range (if provided)
+
+    Raises
+    ------
+    ValueError
+        If ``xdata``, ``ydata`` or ``sigma`` is empty.
     """
+    for name, array in (("xdata", xdata), ("ydata", ydata), ("sigma", sigma)):
+        if array is not None and np.size(array) == 0:
+            raise ValueError(f"Cannot compute statistics: {name} is empty")
+
     is_2d = xdata.ndim == 2
 
     if is_2d:

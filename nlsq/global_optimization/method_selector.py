@@ -7,6 +7,7 @@ characteristics and available dependencies.
 from __future__ import annotations
 
 import logging
+import warnings
 from typing import TYPE_CHECKING, Literal
 
 import numpy as np
@@ -184,11 +185,13 @@ class MethodSelector:
             if evosax_available:
                 logger.debug("CMA-ES requested and evosax available")
                 return "cmaes"
-            logger.info(
+            message = (
                 "CMA-ES requested but evosax not installed. "
                 "Falling back to multi-start optimization. "
-                "Install evosax with: pip install 'nlsq[global]'",
+                "Install evosax with: pip install evosax"
             )
+            logger.info(message)
+            warnings.warn(message, UserWarning, stacklevel=2)
             return "multi-start"
 
         # Explicit multi-start request
@@ -227,7 +230,7 @@ class MethodSelector:
             logger.info(
                 f"Scale ratio {scale_ratio:.0f}x suggests CMA-ES would be "
                 "beneficial, but evosax not installed. Using multi-start. "
-                "Install evosax with: pip install 'nlsq[global]'",
+                "Install evosax with: pip install evosax",
             )
             return "multi-start"
         logger.debug(

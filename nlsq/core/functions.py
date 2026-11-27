@@ -33,7 +33,7 @@ nlsq.core.minpack.curve_fit : Main curve fitting function
 """
 
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any, Protocol, Union, runtime_checkable
 
 import jax
@@ -87,6 +87,24 @@ class FittableFunction(Protocol):
         ...
 
 
+def _sequence_to_array(x: Any) -> Any:
+    """``x`` with a Python sequence converted to a JAX array.
+
+    Parameters
+    ----------
+    x : array_like
+        Predictor values.
+
+    Returns
+    -------
+    array_like
+        A JAX array for a sequence (list, tuple, ``range``, ``array.array``,
+        ...), otherwise ``x`` itself, so NumPy, scalar and traced inputs behave
+        as before.
+    """
+    return jnp.asarray(x) if isinstance(x, Sequence) else x
+
+
 def _attach_methods(
     func: Callable[..., ArrayLike],
     estimate_p0_func: Callable[[np.ndarray, np.ndarray], ParameterList],
@@ -133,6 +151,7 @@ def linear(x: ArrayLike, a: float, b: float) -> ArrayReturn:
     >>> popt, pcov = curve_fit(linear, x, y, p0='auto')
     >>> print(f"Slope: {popt[0]:.2f}, Intercept: {popt[1]:.2f}")
     """
+    x = _sequence_to_array(x)
     return a * x + b
 
 
@@ -226,6 +245,7 @@ def exponential_decay(x: ArrayLike, a: float, b: float, c: float) -> ArrayReturn
     >>> popt, pcov = curve_fit(exponential_decay, x, y, p0='auto')
     >>> print(f"Half-life: {np.log(2)/popt[1]:.2f}")
     """
+    x = _sequence_to_array(x)
     return a * jnp.exp(-b * x) + c
 
 
@@ -374,6 +394,7 @@ def exponential_growth(x: ArrayLike, a: float, b: float, c: float) -> ArrayRetur
     >>> popt, pcov = curve_fit(exponential_growth, x, y, p0='auto')
     >>> print(f"Doubling time: {np.log(2)/popt[1]:.2f}")
     """
+    x = _sequence_to_array(x)
     return a * jnp.exp(b * x) + c
 
 
@@ -474,6 +495,7 @@ def gaussian(x: ArrayLike, amp: float, mu: float, sigma: float) -> ArrayReturn:
     >>> popt, pcov = curve_fit(gaussian, x, y, p0='auto')
     >>> print(f"Peak at {popt[1]:.2f}, FWHM = {2.355*popt[2]:.2f}")
     """
+    x = _sequence_to_array(x)
     return amp * jnp.exp(-((x - mu) ** 2) / (2 * sigma**2))
 
 
@@ -585,6 +607,7 @@ def lorentzian(x: ArrayLike, amp: float, x0: float, gamma: float) -> ArrayReturn
     >>> popt, pcov = curve_fit(lorentzian, x, y, p0='auto')
     >>> print(f"Peak at {popt[1]:.2f}, FWHM = {2*popt[2]:.2f}")
     """
+    x = _sequence_to_array(x)
     return amp / (1 + ((x - x0) / gamma) ** 2)
 
 
@@ -696,6 +719,7 @@ def sigmoid(x: ArrayLike, L: float, x0: float, k: float, b: float) -> ArrayRetur
     >>> popt, pcov = curve_fit(sigmoid, x, y, p0='auto')
     >>> print(f"EC50 (midpoint): {popt[1]:.2f}")
     """
+    x = _sequence_to_array(x)
     # jax.nn.sigmoid: same value, but no inf/inf NaN in the Jacobian when exp saturates
     return L * jax.nn.sigmoid(k * (x - x0)) + b
 
@@ -796,6 +820,7 @@ def power_law(x: ArrayLike, a: float, b: float) -> ArrayReturn:
     >>> popt, pcov = curve_fit(power_law, x, y, p0='auto')
     >>> print(f"Scaling exponent: {popt[1]:.2f}")
     """
+    x = _sequence_to_array(x)
     return a * jnp.power(x, b)
 
 
@@ -909,6 +934,7 @@ def polynomial(degree: int) -> Callable:
         """Polynomial function with coefficients from highest to lowest degree."""
         if len(coeffs) != degree + 1:
             raise ValueError(f"Expected {degree + 1} coefficients, got {len(coeffs)}")
+        x = _sequence_to_array(x)
         return jnp.polyval(jnp.array(coeffs), x)
 
     def estimate_p0_poly(xdata: np.ndarray, ydata: np.ndarray) -> list[float]:
