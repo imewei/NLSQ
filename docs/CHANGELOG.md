@@ -1,6 +1,7 @@
 # Documentation Changelog
 
 ## Unreleased
+- `reference/configuration` and the `least_squares` docstring say that ignored `args`/`kwargs` now warn.
 - 64-bit precision is mandatory: `reference/configuration` says `NLSQ_DISABLE_X64` is ignored. The custom-model
   template warns that `typing.Literal` is rejected. Examples (script and notebook): the momentum-SGD parameters in
   `custom_algorithms_advanced` are float64, `troubleshooting_guide` no longer suggests float32 for memory errors, and

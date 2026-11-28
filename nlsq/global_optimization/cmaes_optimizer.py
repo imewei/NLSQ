@@ -29,6 +29,7 @@ from nlsq.config import (
     to_float64,
     x64_restored,
 )
+from nlsq.core._option_checks import warn_ignored_call_args
 from nlsq.global_optimization.bounds_transform import (
     compute_default_popsize,
     transform_from_bounds,
@@ -956,6 +957,7 @@ class CMAESOptimizer:
                 result.get("success", getattr(refined, "success", True))
             )
         else:
+            warn_ignored_call_args(kwargs.get("args"), kwargs.get("kwargs"))
             result = self._unrefined_result(
                 best_params, best_fitness, n_params, diagnostics
             )

@@ -65,6 +65,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from nlsq.core._option_checks import warn_ignored_call_args
 from nlsq.core.problem import finite_rows, rows_used_by_fit
 from nlsq.global_optimization.config import GlobalOptimizationConfig
 
@@ -1097,6 +1098,8 @@ class MultiStartOrchestrator:
 
         diagnostics["n_starts_generated"] = len(starting_points)
 
+        # the starts run with this warning filtered out, so say it once here
+        warn_ignored_call_args(None, kwargs.get("kwargs"))
         # Evaluate all starting points
         self.logger.info(f"Evaluating {len(starting_points)} starting points")
         with x64_restored():  # runs the user model

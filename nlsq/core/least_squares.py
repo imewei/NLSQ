@@ -69,6 +69,7 @@ from nlsq.core._option_checks import (
     validate_max_nfev,
     validate_tolerance,
     validate_tr_solver,
+    warn_ignored_call_args,
 )
 from nlsq.core.loss_functions import LossFunctionsJIT
 from nlsq.core.trf import TrustRegionReflective, _timed_call
@@ -1799,7 +1800,8 @@ class LeastSquares:
         args : tuple, optional
             Extra positional arguments for ``fun`` and ``jac``, passed on
             unchanged (their precision is not converted). Used only when ``xdata``
-            and ``ydata`` are not both given; with data they are silently ignored.
+            and ``ydata`` are not both given; with data they are ignored with an
+            ``OptimizeWarning``.
         kwargs : dict, optional
             Extra keyword arguments for ``fun`` and ``jac``, with the same rules
             as ``args``.
@@ -1878,6 +1880,10 @@ class LeastSquares:
                 OptimizeWarning,
                 stacklevel=4,
             )
+
+        # only a direct residual function takes args/kwargs (see _setup_functions)
+        if xdata is not None and ydata is not None:
+            warn_ignored_call_args(args, kwargs)
 
         # NLSQ always computes exact Jacobians via JAX autodiff, so it has no
         # finite-difference path (diff_step) or sparsity-pattern-guided

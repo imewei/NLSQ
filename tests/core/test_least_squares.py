@@ -1,3 +1,4 @@
+import warnings
 from itertools import product
 
 import jax.numpy as jnp
@@ -10,6 +11,9 @@ from scipy.sparse import lil_matrix
 from scipy.sparse.linalg import aslinearoperator
 
 from nlsq.core.least_squares import LeastSquares
+from nlsq.core.minpack import curve_fit, fit
+from nlsq.global_optimization import CMAESConfig, MultiStartOrchestrator
+from nlsq.result import OptimizeWarning
 
 lsqs = LeastSquares()
 least_squares = lsqs.least_squares
@@ -993,6 +997,96 @@ def test_fp32_gh12991():
     assert res.success  # optimization should succeed
     assert res.optimality < 1e-10  # should achieve good optimality
     assert_allclose(res.x, np.array([0.4082241, 0.15530563]), atol=5e-5)
+
+
+_X = np.linspace(0.0, 1.0, 20)
+
+
+def _line(x, a):
+    return a * x
+
+
+def _ignored_warning_files(caught):
+    return [w.filename for w in caught if "ignored: with `xdata`" in str(w.message)]
+
+
+@pytest.mark.parametrize(
+    ("extra", "named"),
+    [
+        ({"args": (1.0,)}, "`args`"),
+        ({"args": np.array(1.0)}, "`args`"),
+        ({"kwargs": {"z": 1.0}}, "`kwargs`"),
+        ({"args": np.arange(2.0), "kwargs": {"z": 1.0}}, "`args` and `kwargs`"),
+    ],
+)
+def test_args_and_kwargs_ignored_with_data_warn(extra, named):
+    with pytest.warns(OptimizeWarning, match=f"^{named} ignored") as caught:
+        res = least_squares(_line, [1.0], xdata=_X, ydata=2 * _X, **extra)
+    assert _ignored_warning_files(caught) == [__file__]
+    assert_allclose(res.x, [2.0])
+
+
+def test_curve_fit_kwargs_ignored_with_data_warns():
+    with pytest.warns(OptimizeWarning, match="^`kwargs` ignored") as caught:
+        popt, _ = curve_fit(_line, _X, 2 * _X, p0=[1.0], kwargs={"z": 1.0})
+    assert _ignored_warning_files(caught) == [__file__]
+    assert_allclose(popt, [2.0])
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        pytest.param(
+            lambda **kw: curve_fit(multistart=True, n_starts=3, **kw),
+            marks=pytest.mark.slow,
+        ),
+        lambda **kw: MultiStartOrchestrator().fit(**kw),
+        lambda **kw: fit(workflow="auto_global", **kw),
+        pytest.param(
+            lambda **kw: curve_fit(
+                method="cmaes",
+                cmaes_config=CMAESConfig(
+                    refine_with_nlsq=False, max_generations=3, restart_strategy="none"
+                ),
+                **kw,
+            ),
+            marks=pytest.mark.slow,
+        ),
+    ],
+    ids=["curve_fit_multistart", "orchestrator", "auto_global", "cmaes_unrefined"],
+)
+def test_global_fits_warn_once_about_ignored_kwargs(call):
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        call(
+            f=_line,
+            xdata=_X,
+            ydata=2 * _X,
+            p0=[1.0],
+            bounds=([0.0], [5.0]),
+            kwargs={"z": 1.0},
+        )
+    assert _ignored_warning_files(caught) == [__file__]
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [{}, {"args": ()}, {"args": []}, {"kwargs": {}}, {"args": None, "kwargs": None}],
+)
+def test_empty_args_with_data_do_not_warn(extra):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", OptimizeWarning)
+        least_squares(_line, [1.0], xdata=_X, ydata=2 * _X, **extra)
+
+
+def test_args_and_kwargs_of_a_residual_function_do_not_warn():
+    def residual(p, scale, *, offset):
+        return p[0] * _X - scale * _X - offset
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", OptimizeWarning)
+        res = least_squares(residual, [1.0], args=(2.0,), kwargs={"offset": 0.0})
+    assert_allclose(res.x, [2.0])
 
 
 #################################################################################

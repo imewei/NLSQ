@@ -34,6 +34,7 @@ __all__ = [
     "validate_max_nfev",
     "validate_tolerance",
     "validate_tr_solver",
+    "warn_ignored_call_args",
 ]
 
 _EPS = float(np.finfo(float).eps)
@@ -205,6 +206,39 @@ def validate_max_nfev(
     elif is_integral_count(value, 1):
         return int(value)
     raise ValueError(f"`max_nfev` must be None or positive integer, got {value!r}.")
+
+
+def warn_ignored_call_args(args: Any, kwargs: Any) -> None:
+    """Warn that ``args``/``kwargs`` of a data fit never reach the model.
+
+    Parameters
+    ----------
+    args : Any
+        The extra positional arguments the caller passed.
+    kwargs : Any
+        The extra keyword arguments the caller passed.
+
+    Warns
+    -----
+    OptimizeWarning
+        If either one is neither ``None`` nor an empty tuple, list or dict.
+    """
+    ignored = [
+        f"`{name}`"
+        for name, value in (("args", args), ("kwargs", kwargs))
+        # no len(): scalar arrays define it and raise
+        if value is not None
+        and not (isinstance(value, (tuple, list, dict)) and not value)
+    ]
+    if not ignored:
+        return
+    warnings.warn(
+        f"{' and '.join(ignored)} ignored: with `xdata` and `ydata` the model is "
+        "called as f(xdata, *params). Capture extra values in the model with a "
+        "closure instead.",
+        OptimizeWarning,
+        skip_file_prefixes=_NLSQ_DIR,
+    )
 
 
 def has_complex(a: Any) -> bool:

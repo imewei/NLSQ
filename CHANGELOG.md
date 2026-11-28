@@ -37,7 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   around). The stability guard's rank, eigenvalue-clamp and zero-spread tolerances still follow the precision the
   input arrived in, because widening adds no information. Not converted: the extra `args` and `kwargs` of
   `LeastSquares.least_squares`. They reach `fun` and `jac` unchanged, and only when `xdata` and `ydata` are not both
-  given; with data they are silently ignored (`curve_fit` rejects `args`).
+  given; with data they are ignored, now with an `OptimizeWarning` that names them (they were dropped silently), also
+  for `curve_fit(..., kwargs=...)`. `curve_fit` rejects `args`.
 - **Model, Jacobian and loss outputs are computed in float64** (breaking): what a model, Jacobian, residual function
   or loss returns is widened to float64 before NLSQ uses it. A `float32`-returning residual made a direct
   `LeastSquares.least_squares` call and `TrustRegionReflective` solve in float32, and a `float32` Jacobian did the

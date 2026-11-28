@@ -38,8 +38,9 @@ use, but widening cannot restore digits that were already rounded away:
 write models that compute in float64, since one that casts to ``float32``
 can give slightly different parameters. The extra ``args`` and ``kwargs`` of
 ``LeastSquares.least_squares`` are passed on unchanged, and only when
-``xdata`` and ``ydata`` are not both given; with data they are ignored.
-Complex outputs are refused: stack the real and imaginary parts instead.
+``xdata`` and ``ydata`` are not both given; with data they are ignored with
+an ``OptimizeWarning``. Complex outputs are refused: stack the real and
+imaginary parts instead.
 
 Environment Variables
 ----------------------
