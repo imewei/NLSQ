@@ -44,6 +44,7 @@ from nlsq.cli.model_validation import (
     DangerousPatternVisitor,
     strict_models_enabled,
 )
+from nlsq.config import x64_restored
 
 # Global registry instance for caching
 _registry: ModelRegistry | None = None
@@ -194,6 +195,35 @@ def get_model(model_type: str, config: dict[str, Any]) -> Callable:
     raise ValueError(f"Unknown model type: {model_type!r}")
 
 
+def fitted_param_names(model: Callable | None, result: Any) -> list[str]:
+    """Names for the fitted parameters of ``result``.
+
+    Parameters
+    ----------
+    model : callable or None
+        Model function.
+    result : object or None
+        Fit result holding the parameters as ``x`` or ``popt``.
+
+    Returns
+    -------
+    list[str]
+        One name per fitted parameter: the model's names, without those the fit
+        left at their defaults, padded with ``c{i}`` (varargs models such as
+        ``lambda x, *c`` expose none). All of the model's names when ``result``
+        holds no parameters.
+    """
+    names = [] if model is None else list(get_model_info(model).get("param_names", []))
+    popt = getattr(result, "x", None)
+    if popt is None:
+        popt = getattr(result, "popt", None)
+    if popt is None:
+        return names
+    del names[len(popt) :]  # e.g. ``offset=5`` after a one-value p0: not fitted
+    names.extend(f"c{i}" for i in range(len(names), len(popt)))
+    return names
+
+
 def get_model_info(model: Callable) -> dict[str, Any]:
     """Extract parameter information from a model function.
 
@@ -256,7 +286,8 @@ def get_model_info(model: Callable) -> dict[str, Any]:
     if has_var_positional and hasattr(model, "estimate_p0"):
         try:
             # Try with dummy data
-            p0 = model.estimate_p0([1, 2, 3], [1, 4, 9])
+            with x64_restored():  # user code
+                p0 = model.estimate_p0([1, 2, 3], [1, 4, 9])
             param_names = [f"c{i}" for i in range(len(p0))]
         except Exception:
             pass
@@ -569,7 +600,8 @@ def _execute_code_safely(code: str, namespace: dict[str, Any]) -> None:
     sys.modules["_custom_model_temp"] = module
     try:
         # Intentional: runs the exact string the caller already validated.
-        exec(compile(code, "<custom_model>", "exec"), module.__dict__)  # nosec B102
+        with x64_restored():  # user code
+            exec(compile(code, "<custom_model>", "exec"), module.__dict__)  # nosec B102
 
         # Copy module contents to namespace
         for name in dir(module):

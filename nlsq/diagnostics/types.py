@@ -395,9 +395,11 @@ class GradientHealthReport(AnalysisResult):
     health_score : float
         Overall gradient health score in [0, 1]. Higher is healthier.
     mean_gradient_norm : float
-        Mean gradient norm across all iterations.
+        Mean gradient norm over the iterations with a finite gradient (NaN if
+        there were none).
     final_gradient_norm : float
-        Gradient norm at the final iteration.
+        Gradient norm at the last iteration with a finite gradient (NaN if
+        there was none).
     mean_gradient_magnitudes : np.ndarray
         Mean gradient magnitude per parameter (from Welford's algorithm).
     variance_gradient_magnitudes : np.ndarray
@@ -1059,10 +1061,15 @@ def _format_model_health_summary(
 
 def _json_safe(obj: Any) -> Any:
     """Make ``obj`` strict-JSON serializable: non-finite floats become None,
-    numpy/JAX arrays and scalars become lists/Python numbers."""
+    numpy/JAX arrays and scalars become lists/Python numbers, and complex
+    numbers become ``{"real": ..., "imag": ...}``."""
     if isinstance(obj, np.generic) and obj.dtype.kind == "f":
         # longdouble scalars: tolist()/item() return the same object (infinite loop)
         return _json_safe(float(obj))
+    if isinstance(obj, np.generic) and obj.dtype.kind == "c":
+        obj = complex(obj)  # clongdouble.tolist() returns itself, too
+    if isinstance(obj, complex):
+        return {"real": _json_safe(obj.real), "imag": _json_safe(obj.imag)}
     if hasattr(obj, "tolist") and not isinstance(obj, (str, bytes)):
         # numpy / JAX arrays and scalars
         return _json_safe(obj.tolist())

@@ -142,7 +142,10 @@ def _conjugate_gradient_solve(
 def _cg_core(
     J_scaled: jnp.ndarray, b: jnp.ndarray, alpha: float | jnp.ndarray, tol: float
 ) -> tuple[jnp.ndarray, jnp.ndarray, jnp.ndarray]:
-    """CG for (J_scaled^T J_scaled + alpha*I) x = b (traced inside callers' jit)."""
+    """CG for (J_scaled^T J_scaled + alpha*I) x = b (traced inside callers' jit).
+
+    ``alpha`` may also be a length-n vector, added as ``diag(alpha)``.
+    """
     n = J_scaled.shape[1]
     # One working dtype: a stronger-typed (e.g. float64) alpha would otherwise
     # promote the loop carry produced by later iterations.
@@ -227,9 +230,15 @@ TR_NEWTON_RTOL = 0.1  # stop once ||p|| <= (1 + rtol) * Delta
 
 
 def _cg_trust_region_step(
-    J_scaled: jnp.ndarray, f: jnp.ndarray, Delta: float | jnp.ndarray, tol: float
+    J_scaled: jnp.ndarray,
+    f: jnp.ndarray,
+    Delta: float | jnp.ndarray,
+    tol: float,
+    diag_sq: float | jnp.ndarray = 0.0,
 ) -> jnp.ndarray:
-    """argmin ||J_scaled p + f|| s.t. ||p|| <= Delta, with CG inner solves.
+    """argmin ||J_scaled p + f||^2 + p^T diag(diag_sq) p s.t. ||p|| <= Delta.
+
+    CG inner solves; ``diag_sq`` is a per-parameter vector (or 0).
 
     Gauss-Newton step if it fits; otherwise More-Hebden Newton on
     1/||p(alpha)|| - 1/Delta from alpha=0, which approaches the boundary
@@ -238,7 +247,7 @@ def _cg_trust_region_step(
     """
     b = -J_scaled.T @ f
     Delta = jnp.asarray(Delta, dtype=b.dtype)  # keep the while_loop carry one dtype
-    p_gn, _, _ = _cg_core(J_scaled, b, jnp.asarray(0.0, b.dtype), tol)
+    p_gn, _, _ = _cg_core(J_scaled, b, jnp.asarray(0.0, b.dtype) + diag_sq, tol)
     p_gn_norm = jnp.linalg.norm(p_gn)
     alpha_upper = _seed_lm_alpha(jnp.linalg.norm(b), 0.0, Delta)
 
@@ -251,7 +260,8 @@ def _cg_trust_region_step(
 
         def body_fn(state):
             alpha, p, p_norm, i = state
-            q, _, _ = _cg_core(J_scaled, p, alpha, tol)  # q = (A + alpha I)^-1 p
+            # q = (A + alpha I)^-1 p
+            q, _, _ = _cg_core(J_scaled, p, alpha + diag_sq, tol)
             pq = jnp.dot(p, q)
             # pq > 0 for a nonzero p; the guard only keeps a degenerate case finite
             ratio = jnp.where(pq > 0, p_norm**2 / jnp.where(pq > 0, pq, 1.0), 0.0)
@@ -261,7 +271,7 @@ def _cg_trust_region_step(
             alpha_new = jnp.where(
                 alpha_new > alpha, jnp.minimum(alpha_new, alpha_upper), alpha_upper
             )
-            p_new, _, _ = _cg_core(J_scaled, b, alpha_new, tol)
+            p_new, _, _ = _cg_core(J_scaled, b, alpha_new + diag_sq, tol)
             return alpha_new, p_new, jnp.linalg.norm(p_new), i + 1
 
         init = (jnp.asarray(0.0, b.dtype), p_gn, p_gn_norm, 0)
@@ -299,9 +309,17 @@ def _solve_tr_subproblem_cg_bounds(
     alpha: float = 0.0,
     tol: float = DEFAULT_TOLERANCE,
 ) -> jnp.ndarray:
-    """Solve trust region subproblem with bounds using conjugate gradient."""
+    """Solve trust region subproblem with bounds using conjugate gradient.
+
+    ``J_diag`` is the square root of the Coleman-Li diagonal. As a vector it is
+    applied matrix-free (``f_zeros``, zero by construction, is then unused); a
+    square matrix is appended to the Jacobian as extra rows.
+    """
     del alpha  # see _solve_tr_subproblem_cg
-    J_augmented = jnp.concatenate([J * d[None, :], J_diag])
+    J_scaled = J * d[None, :]
+    if J_diag.ndim == 1:  # static shape, resolved at trace time
+        return _cg_trust_region_step(J_scaled, f, Delta, tol, J_diag**2)
+    J_augmented = jnp.concatenate([J_scaled, J_diag])
     f_augmented = jnp.concatenate([f, f_zeros])
     return _cg_trust_region_step(J_augmented, f_augmented, Delta, tol)
 

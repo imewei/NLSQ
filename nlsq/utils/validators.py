@@ -85,6 +85,10 @@ class InputValidator:
         # Handle tuple xdata (for multi-dimensional fitting)
         if isinstance(xdata, tuple):
             try:
+                xdata = tuple(
+                    x if isinstance(x, (np.ndarray, jax.Array)) else np.asarray(x)
+                    for x in xdata
+                )
                 n_points = len(xdata[0]) if len(xdata) > 0 else 0
                 # Check all arrays in tuple have same length
                 for i, x_arr in enumerate(xdata):
@@ -389,7 +393,7 @@ class InputValidator:
                             errors.append("Lower bounds must be less than upper bounds")
 
                         # Check if p0 is within bounds
-                        if p0 is not None:
+                        if p0 is not None and np.shape(p0) == lb.shape:
                             p0_array = np.asarray(p0)
                             if np.any(p0_array < lb) or np.any(p0_array > ub):
                                 warnings_list.append(
@@ -610,24 +614,41 @@ class InputValidator:
                 if p0 is not None  # _validate_initial_guess)
                 else np.ones(n_params)
             )
-            probe_key = (params.tobytes(), params.dtype.str)
+            if isinstance(xdata, tuple):
+                # For tuple xdata, sample from each array
+                test_x = tuple(arr[: min(10, len(arr))] for arr in xdata)
+                expected_len = min(10, len(xdata[0]))
+                full_len = len(xdata[0])
+            else:
+                # points live on the last axis for (k, M) xdata
+                n_test = min(10, xdata.shape[-1] if xdata.ndim > 0 else 1)
+                test_x = xdata[..., :n_test]
+                expected_len = n_test
+                full_len = xdata.shape[-1] if xdata.ndim > 0 else 1
+
+            # The key covers what the sampled probe is given: params, and x with
+            # its container and array types and any mask.
+            # shortcut: state captured by the model is not in the key; drop the
+            # cache if one validator must follow a mutating model.
+            sample = test_x if isinstance(test_x, tuple) else (test_x,)
+            probe_key = (
+                type(test_x),
+                *(
+                    (
+                        type(a),
+                        a.shape,
+                        a.dtype.str,
+                        np.asarray(a).tobytes(),
+                        np.ma.getmaskarray(a).tobytes(),
+                    )
+                    for a in (params, *sample)
+                ),
+            )
             try:
                 already_tested = self._function_cache.get(f) == probe_key
             except TypeError:
                 already_tested = False
             if not already_tested:
-                if isinstance(xdata, tuple):
-                    # For tuple xdata, sample from each array
-                    test_x = tuple(arr[: min(10, len(arr))] for arr in xdata)
-                    expected_len = min(10, len(xdata[0]))
-                    full_len = len(xdata[0])
-                else:
-                    # points live on the last axis for (k, M) xdata
-                    n_test = min(10, xdata.shape[-1] if xdata.ndim > 0 else 1)
-                    test_x = xdata[..., :n_test]
-                    expected_len = n_test
-                    full_len = xdata.shape[-1] if xdata.ndim > 0 else 1
-
                 truncated = expected_len != full_len
                 try:
                     test_result = f(test_x, *params)
@@ -640,7 +661,8 @@ class InputValidator:
                     if not truncated:
                         raise
                     sampled_ok = False
-                if truncated and not sampled_ok:
+                used_full_data = truncated and not sampled_ok
+                if used_full_data:
                     # The sample may break a model tied to the full data's shape
                     # (e.g. a closed-over array); judge it on the real input.
                     test_result = f(xdata, *params)
@@ -654,10 +676,12 @@ class InputValidator:
                             f"expected length {expected_len}",
                         )
 
-                # Cache only after the probe completed (suppress TypeError for
-                # non-referenceable callables)
-                with suppress(TypeError):
-                    self._function_cache[f] = probe_key
+                # Cache only a clean probe of the sample (suppress TypeError for
+                # non-referenceable callables): a warning must be reported again,
+                # and the full-data fallback reads x that the key does not cover.
+                if not warnings and not used_full_data:
+                    with suppress(TypeError):
+                        self._function_cache[f] = probe_key
 
         except Exception as e:
             errors.append(f"Cannot evaluate function: {e}")
@@ -689,8 +713,10 @@ class InputValidator:
                 warnings.append(f"xdata contains {n_dup} duplicate values")
 
         # Check for outliers in y
-        if len(ydata) > 10:
-            q1, q3 = np.percentile(ydata, [25, 75])
+        if len(ydata) > 10 and np.isrealobj(ydata):
+            # np.percentile cannot interpolate booleans
+            values = ydata.astype(float) if ydata.dtype == bool else ydata
+            q1, q3 = np.percentile(values, [25, 75])
             iqr = q3 - q1
             lower = q1 - 3 * iqr
             upper = q3 + 3 * iqr
@@ -941,7 +967,7 @@ class InputValidator:
                 errors.append(
                     f"{name} must be positive (or 0/None to disable), got {tol}"
                 )
-            elif name != "gtol" and tol < 1e-15:
+            elif name != "gtol" and 0 < tol < 1e-15:
                 warnings.append(f"{name}={tol} is very small, may not converge")
 
         return errors, warnings
@@ -1570,7 +1596,9 @@ def validate_inputs(validation_type: str = "curve_fit") -> Callable:
                 xtol = opt("xtol", 1e-8)
                 gtol = opt("gtol", 1e-8)
                 max_nfev = opt("max_nfev")
-                fun_args = opt("args") or ()
+                fun_args = opt("args")
+                if fun_args is None:
+                    fun_args = ()
                 fun_kwargs = opt("kwargs")
 
                 # Validate

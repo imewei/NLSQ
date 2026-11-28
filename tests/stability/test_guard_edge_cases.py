@@ -566,8 +566,9 @@ class TestJacobianUnitIndependence:
             warnings.simplefilter("error", FutureWarning)
             warnings.simplefilter("ignore", UserWarning)
             J_fixed, issues = guard.check_and_fix_jacobian(jnp.asarray(J, jnp.float32))
+        # flagged at the input's precision, although the arithmetic is float64
         assert issues["is_ill_conditioned"] and issues["regularized"]
-        assert J_fixed.dtype == jnp.float32
+        assert J_fixed.dtype == jnp.float64
 
 
 class TestJacobianRegularizationScaleInvariance:

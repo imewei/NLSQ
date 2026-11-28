@@ -80,11 +80,11 @@ def test_noise_free_fit_at_the_truth_is_an_exact_fit(amp):
 
 
 def test_damping_has_no_relative_floor():
-    D = lm._damping(np.zeros(2), np.diag([1e3, 1e-16]))
+    _, D = lm._damping(np.zeros(2), np.diag([1e3, 1e-16]))
     assert D[1] == 1e-16  # the old 1e-10 * max floor froze the small-scale parameter
-    assert (
-        lm._damping(np.zeros(2), np.diag([1.0, 0.0])).min() > 0
-    )  # zero column stays solvable
+    D_max, D = lm._damping(np.zeros(2), np.diag([1.0, 0.0]))
+    assert D.min() > 0  # zero column stays solvable
+    assert D_max[1] == 0  # the fallback 1 is not carried over as curvature
 
 
 # --- A-W3: a scalar-returning model is pointwise --------------------------------------

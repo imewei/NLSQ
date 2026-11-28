@@ -19,6 +19,8 @@ from collections.abc import Callable
 
 import jax.numpy as jnp
 
+from nlsq.config import model_output, require_x64, to_float64
+
 __all__ = ["NormalizedModelWrapper", "ParameterNormalizer"]
 
 
@@ -140,6 +142,7 @@ class ParameterNormalizer:
             upper bound, or if ``strategy`` is not one of ``'bounds'``,
             ``'p0'``, ``'none'`` or ``'auto'``.
         """
+        require_x64()
         self.zero_p0_scales = zero_p0_scales
         self.p0 = jnp.atleast_1d(jnp.asarray(p0, dtype=jnp.float64))
         if self.p0.ndim != 1:
@@ -203,7 +206,8 @@ class ParameterNormalizer:
         # Without a caller hint only underflow-level values count as zero, so
         # physically small parameters (1e-18) still normalise. A hint was built
         # by the caller for its own ~0 entries (|p0| < 10 eps), so honour that.
-        cutoff = jnp.finfo(jnp.float64).tiny
+        # Of the array's own dtype: with x64 disabled float64 tiny rounds to 0
+        cutoff = jnp.finfo(abs_p0.dtype).tiny
         if self.zero_p0_scales is not None:
             cutoff = jnp.finfo(jnp.float64).eps * 10
             hint = jnp.broadcast_to(
@@ -321,6 +325,7 @@ class ParameterNormalizer:
         jax.Array
             Normalized parameters of shape (n_params,)
         """
+        require_x64()
         params = self._check_width(jnp.asarray(params, dtype=jnp.float64))
 
         # Apply normalization: (params - offset) / scale
@@ -343,6 +348,7 @@ class ParameterNormalizer:
         jax.Array
             Parameters in original space of shape (n_params,)
         """
+        require_x64()
         normalized_params = self._check_width(
             jnp.asarray(normalized_params, dtype=jnp.float64)
         )
@@ -373,6 +379,7 @@ class ParameterNormalizer:
         >>> print(lb_norm, ub_norm)
         [0.] [1.]
         """
+        require_x64()
         if self.original_bounds is None:
             # No bounds: return infinite bounds in normalized space
             lb = jnp.full(self.n_params, -jnp.inf, dtype=jnp.float64)
@@ -462,6 +469,7 @@ class NormalizedModelWrapper:
         jax.Array
             Model predictions
         """
+        x = to_float64(x)  # also switches x64 back on
         # Convert normalized parameters to array
         normalized_params_array = jnp.asarray(normalized_params, dtype=jnp.float64)
 
@@ -470,4 +478,4 @@ class NormalizedModelWrapper:
 
         # Call original model with denormalized parameters
         # Unpack parameters for model function
-        return self.model_fn(x, *original_params)
+        return model_output(self.model_fn(x, *original_params))

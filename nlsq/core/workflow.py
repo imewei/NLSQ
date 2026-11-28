@@ -271,7 +271,8 @@ class MemoryBudget:
         n_features : int, default=1
             Number of features in x_data (dimensions).
         dtype_bytes : int, default=8
-            Bytes per element (8 for float64, 4 for float32).
+            Bytes per element used to size the estimate. NLSQ fits compute in
+            float64 (8); another value changes only the estimate.
         safety_factor : float | None, default=None
             Memory safety factor (0.75 means use 75% of available). If None,
             use the configured ``MemoryConfig.safety_factor``, else 0.75.
@@ -706,7 +707,10 @@ class MemoryBudgetSelector:
                 # on and logged. 1.0 keeps threshold_gb as the true budget.
                 safety_factor=1.0,
                 min_chunk_size=min_chunk_size,
-                max_chunk_size=1_000_000,
+                # The chunked engine sizes its chunks from max_chunk_size (and
+                # raises them for an underdetermined parameter count);
+                # streaming_batch_size is what the CMA-ES route reads.
+                max_chunk_size=chunk_size,
                 streaming_batch_size=chunk_size,
             ),
         )

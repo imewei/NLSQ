@@ -188,7 +188,7 @@ class MemoryManager:
 
         if time_span <= 0:
             # All calls happened at the same time, assume very high frequency
-            return 15.0
+            return max(self._memory_cache_ttl, 15.0)
 
         # Compute calls per second
         num_calls = len(self._call_frequency_tracker)
@@ -198,10 +198,10 @@ class MemoryManager:
         # Memory availability changes slowly, so aggressive caching is safe
         if calls_per_sec > 100:
             # High frequency: use 15s TTL (memory is stable)
-            return 15.0
+            return max(self._memory_cache_ttl, 15.0)
         if calls_per_sec > 10:
             # Medium frequency: use 10s TTL
-            return 10.0
+            return max(self._memory_cache_ttl, 10.0)
         # Low frequency: use default TTL
         return self._memory_cache_ttl
 
@@ -374,8 +374,8 @@ class MemoryManager:
         algorithm : str
             Algorithm name ('trf', 'lm', 'dogbox')
         dtype : jnp.dtype, optional
-            Data type for computations (default: jnp.float64).
-            Element size is ``np.dtype(dtype).itemsize`` (float32: 4, float64: 8).
+            Element type used only to size the estimate (default: jnp.float64).
+            Element size is ``np.dtype(dtype).itemsize``.
         bounded : bool, optional
             Estimate the bounded trust-region layout (default False). Callers
             with finite bounds must pass True; ``'dogbox'`` is always bounded.
@@ -387,9 +387,8 @@ class MemoryManager:
 
         Notes
         -----
-        Memory requirements scale linearly with precision:
-        - float32: 4 bytes per element (50% memory savings)
-        - float64: 8 bytes per element (default, higher precision)
+        NLSQ fits compute in float64 (8 bytes per element). Passing a narrower
+        ``dtype`` changes this estimate only, not how a fit runs.
 
         ``'lm'`` is an alias that runs the same trust-region solver as
         ``'trf'`` and shares its estimate. The unbounded TRF step
@@ -847,7 +846,7 @@ class MemoryManager:
             if len(self.memory_pool) <= max_arrays:
                 return
 
-            while len(self.memory_pool) > max_arrays:
+            while self.memory_pool and len(self.memory_pool) > max_arrays:
                 self.memory_pool.popitem(last=False)
 
         gc.collect()

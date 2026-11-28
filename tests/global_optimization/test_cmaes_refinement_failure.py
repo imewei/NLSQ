@@ -11,6 +11,7 @@ import pytest
 from nlsq import curve_fit
 from nlsq.global_optimization import CMAESConfig
 from nlsq.global_optimization.cmaes_config import is_evosax_available
+from nlsq.result import OptimizeWarning
 
 pytestmark = pytest.mark.skipif(
     not is_evosax_available(), reason="evosax not installed"
@@ -43,7 +44,8 @@ def _cmaes_kwargs():
 def test_refinement_failure_reported_as_failure(data):
     x, y = data
     # CMA-ES ignores jac; only the NLSQ refinement step uses it and raises.
-    res = curve_fit(_model, x, y, jac=_bad_jac, **_cmaes_kwargs())
+    with pytest.warns(OptimizeWarning, match="refinement failed"):
+        res = curve_fit(_model, x, y, jac=_bad_jac, **_cmaes_kwargs())
     assert res.success is False
     assert res.status == 0
     assert "refinement failed" in res.message

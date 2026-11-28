@@ -36,131 +36,41 @@ class TestJAXConfig(unittest.TestCase):
         self.assertTrue(is_x64_enabled())
 
     def test_enable_x64_function(self):
-        """Test enabling and disabling x64 precision."""
-        # Test enabling
+        """x64 can be requested but never disabled."""
         enable_x64(True)
         self.assertTrue(is_x64_enabled())
 
-        # Test disabling
-        enable_x64(False)
-        self.assertFalse(is_x64_enabled())
-
-        # Re-enable for other tests
-        enable_x64(True)
+        with self.assertRaisesRegex(ValueError, "cannot be disabled"):
+            enable_x64(False)
+        self.assertTrue(is_x64_enabled())
 
     def test_precision_context_manager(self):
-        """Test precision context manager works correctly."""
-        # Store original state
-        original = is_x64_enabled()
-
-        # Test switching to 32-bit
-        with precision_context(use_x64=False):
-            self.assertFalse(is_x64_enabled())
-
-        # Should restore original state
-        self.assertEqual(is_x64_enabled(), original)
-
-        # Test switching to 64-bit
-        enable_x64(False)  # Start with 32-bit
+        """precision_context runs in 64-bit and refuses 32-bit."""
+        with precision_context():
+            self.assertTrue(is_x64_enabled())
         with precision_context(use_x64=True):
             self.assertTrue(is_x64_enabled())
 
-        # Should restore to 32-bit
-        self.assertFalse(is_x64_enabled())
-
-        # Restore to 64-bit for other tests
-        enable_x64(True)
-
-    def test_precision_context_manager_with_exception(self):
-        """Test context manager restores state even with exception."""
-        original = is_x64_enabled()
-
-        try:
-            with precision_context(use_x64=not original):
-                self.assertNotEqual(is_x64_enabled(), original)
-                raise ValueError("Test exception")
-        except ValueError:
-            pass
-
-        # Should still restore original state
-        self.assertEqual(is_x64_enabled(), original)
-
-    def test_disable_via_environment_variable(self):
-        """Test that x64 can be disabled via environment variable."""
-        # This test would require reloading the module, which is complex
-        # We'll test the logic instead
-        os.environ["NLSQ_DISABLE_X64"] = "1"
-
-        # In reality, this would be checked during initialization
-        # Here we just verify the environment variable is set
-        self.assertEqual(os.environ.get("NLSQ_DISABLE_X64"), "1")
-
-    def test_multiple_enable_calls(self):
-        """Test that multiple enable calls work correctly."""
-        # Enable multiple times
-        enable_x64(True)
-        enable_x64(True)
+        with (
+            self.assertRaisesRegex(ValueError, "cannot be disabled"),
+            precision_context(use_x64=False),
+        ):
+            self.fail("the 32-bit block must not run")
         self.assertTrue(is_x64_enabled())
 
-        # Disable multiple times
-        enable_x64(False)
-        enable_x64(False)
-        self.assertFalse(is_x64_enabled())
+    def test_precision_context_manager_with_exception(self):
+        """An exception in the block propagates and precision stays 64-bit."""
+        with self.assertRaisesRegex(RuntimeError, "boom"), precision_context():
+            raise RuntimeError("boom")
+        self.assertTrue(is_x64_enabled())
 
-        # Restore
-        enable_x64(True)
+    def test_disable_via_environment_variable_is_ignored(self):
+        """NLSQ_DISABLE_X64 warns and leaves 64-bit precision on."""
+        os.environ["NLSQ_DISABLE_X64"] = "1"
 
-    def test_nested_precision_contexts(self):
-        """Test nested precision context managers."""
-        original = is_x64_enabled()
-
-        with precision_context(use_x64=False):
-            self.assertFalse(is_x64_enabled())
-
-            with precision_context(use_x64=True):
-                self.assertTrue(is_x64_enabled())
-
-            # Should restore to outer context
-            self.assertFalse(is_x64_enabled())
-
-        # Should restore to original
-        self.assertEqual(is_x64_enabled(), original)
-
-    def test_precision_context_concurrent_threads_restore_true_original(self):
-        """Regression test: concurrent precision_context calls on different
-        threads must fully serialize and always restore the true original
-        x64 state. Before precision_context held a lock across its whole
-        enter/yield/exit span, a "crossing" (non-nested) overlap between two
-        threads could restore a transient state instead of the real
-        original — e.g. thread A sets False, thread B (reading the
-        transient False as its "original") sets True then restores to
-        False, then A's later restore-to-True is a no-op because A's
-        snapshot was already True. Full serialization prevents this."""
-        import threading
-
-        original = is_x64_enabled()
-        errors = []
-
-        def worker(use_x64):
-            try:
-                with precision_context(use_x64=use_x64):
-                    if is_x64_enabled() != use_x64:
-                        errors.append(
-                            f"expected {use_x64}, got {is_x64_enabled()}",
-                        )
-            except Exception as e:
-                errors.append(e)
-
-        threads = [
-            threading.Thread(target=worker, args=(i % 2 == 0,)) for i in range(8)
-        ]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join(timeout=5)
-
-        self.assertEqual(errors, [])
-        self.assertEqual(is_x64_enabled(), original)
+        with self.assertWarnsRegex(UserWarning, "NLSQ_DISABLE_X64 is ignored"):
+            JAXConfig()._initialize_jax()
+        self.assertTrue(is_x64_enabled())
 
 
 class TestJAXConfigIntegration(unittest.TestCase):
@@ -189,14 +99,8 @@ class TestJAXConfigIntegration(unittest.TestCase):
             arr = jnp.array([1.0])
             self.assertEqual(arr.dtype, jnp.float64)
 
-            # Test context manager with 32-bit
-            with precision_context(use_x64=False):
-                arr32 = jnp.array([1.0])
-                self.assertEqual(arr32.dtype, jnp.float32)
-
-            # Back to 64-bit
-            arr64 = jnp.array([1.0])
-            self.assertEqual(arr64.dtype, jnp.float64)
+            with precision_context():
+                self.assertEqual(jnp.array([1.0]).dtype, jnp.float64)
 
         except ImportError:
             self.skipTest("JAX not installed")

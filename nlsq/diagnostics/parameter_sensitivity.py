@@ -25,6 +25,7 @@ import time
 
 import numpy as np
 
+from nlsq.config import require_x64
 from nlsq.diagnostics.identifiability import (
     _as_float64,
     _column_log_scale,
@@ -145,6 +146,7 @@ class ParameterSensitivityAnalyzer:
         not modeled; ``analyze_from_fim`` instead uses the supplied FIM's storage
         precision for its zero cutoff.
         """
+        require_x64()
         start_time = time.perf_counter()
 
         # Validate input
@@ -180,6 +182,7 @@ class ParameterSensitivityAnalyzer:
         ParameterSensitivityReport
             Report containing analysis results and any detected issues.
         """
+        require_x64()
         start_time = time.perf_counter()
 
         # Validate FIM

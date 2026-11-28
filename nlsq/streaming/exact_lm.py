@@ -27,10 +27,17 @@ import jax.numpy as jnp
 import numpy as np
 from scipy.optimize import lsq_linear
 
-from nlsq.config import JAXConfig
+from nlsq.config import (
+    JAXConfig,
+    model_output,
+    read_host,
+    require_x64,
+    x64_restored,
+)
 from nlsq.core._option_checks import (
     coerce_absolute_sigma,
     is_integral_count,
+    require_real,
     require_usable_tolerances,
     validate_max_nfev,
     validate_tolerance,
@@ -50,6 +57,8 @@ from nlsq.streaming.normal_equations import (
     PassStats,
     _block,
     _source_len,
+    as_real_p0,
+    closing_on_error,
     is_chunk_factory,
     iter_blocks,
     make_chunk_jacobian,
@@ -462,15 +471,20 @@ def _offset_dominated(st: PassStats) -> bool:
     return bool(scale > 0 and st.y_hi - st.y_lo < OFFSET_SPAN * scale)
 
 
-def _damping(D_prev: np.ndarray, H: np.ndarray) -> np.ndarray:
-    """Moré running maximum of diag(H); 1 where it is still zero (a zero column: ``g_j = 0``).
+def _damping(D_max: np.ndarray, H: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Moré running maximum of diag(H), and the damping scale built from it.
+
+    Returns ``(D_max, D)``: the updated measured maximum, and the same with 1 where it is
+    still zero (a zero column: ``g_j = 0``). Pass ``D_max`` back in, never ``D``: the
+    fallback 1 would persist as curvature and freeze a column that becomes informative
+    below it.
 
     No floor relative to ``max(D)``: it would swamp a parameter whose ``H_jj`` is >1e10
     below the largest and freeze it, breaking Marquardt scale invariance (:func:`_solve`
     works in the ``D``-scaled coordinates, so a wide range of ``D`` costs no accuracy).
     """
-    D = np.maximum(D_prev, np.diag(H))
-    return np.where(D > 0, D, 1.0)
+    D_max = np.maximum(D_max, np.diag(H))
+    return D_max, np.where(D_max > 0, D_max, 1.0)
 
 
 def _finite(st: PassStats) -> bool:
@@ -544,6 +558,10 @@ def _place(
         and need + workspace_bytes > memory_limit_gb * 1024**3
     ):
         return x, y, sigma
+    # the cast drops an imaginary part boxed in an object array; numeric arrays are
+    # decided from the dtype alone (no read, no copy)
+    for name, a in zip(("xdata", "ydata", "sigma"), arrays, strict=False):
+        require_real(name, a)
     placed = [jnp.asarray(a, dtype=jnp.float64) for a in arrays]
     return placed[0], placed[1], (None if sigma is None else placed[2])
 
@@ -577,6 +595,7 @@ def check_model_contract(
         broadcasting a constant), or gives different values on a half batch or
         the reversed batch.
     """
+    require_x64()
     m = len(x_chunk)
     # the real fit passes JAX float64 arrays/tracers: probe with the same types
     th = [jnp.asarray(t, dtype=jnp.float64) for t in theta]
@@ -586,11 +605,10 @@ def check_model_contract(
     # three np.allclose passes cost ~0.2 s per fit on GPU
     def f(xs: Any) -> jax.Array:
         try:
-            out = jnp.asarray(model(xs, *th), dtype=jnp.float64)
+            out = jnp.asarray(model(xs, *th))
             # a constant (scalar or broadcastable) output is pointwise, as in curve_fit
             if jnp.broadcast_shapes(out.shape, (len(xs),)) == (len(xs),):
                 out = jnp.broadcast_to(out, (len(xs),))
-            return out
         except (TypeError, ValueError) as err:  # e.g. a captured per-point array
             raise ValueError(
                 "model is not pointwise over the sample axis, or it raised on the "
@@ -599,6 +617,7 @@ def check_model_contract(
                 "way: fix it first); use strategy=Chunked() for a non-pointwise "
                 f"model. Probe failed with: {type(err).__name__}: {err}"
             ) from err
+        return model_output(out)
 
     full = f(x_chunk)
     bad = ValueError(
@@ -647,10 +666,13 @@ def check_bounds(bounds: tuple[Any, Any], p: int) -> tuple[np.ndarray, np.ndarra
     Raises
     ------
     ValueError
-        If a bound is neither a scalar nor of shape ``(p,)``, or unless
-        ``lo < hi`` elementwise.
+        If a bound is complex, or neither a scalar nor of shape ``(p,)``, or
+        unless ``lo < hi`` elementwise.
     """
-    lo, hi = (np.asarray(b, dtype=np.float64) for b in bounds)
+    from nlsq.core.least_squares import _real_array  # lazy: heavy module
+    from nlsq.core.minpack import _bounds_as_tuple
+
+    lo, hi = (_real_array("bounds", b) for b in _bounds_as_tuple(bounds))
     for name, b in (("lower", lo), ("upper", hi)):
         if b.ndim != 0 and b.shape != (p,):
             raise ValueError(
@@ -681,6 +703,11 @@ def _check_inputs(
         )
     if not hasattr(x, "shape") or len(x.shape) != 1 or tuple(y.shape) != tuple(x.shape):
         raise ValueError("x and y must be 1-D arrays of equal length")
+    for name, a in (("xdata", x), ("ydata", y), ("sigma", sigma)):
+        # dtype only (a lazy source is not read): values, including those of object
+        # arrays, are checked per chunk by _block, or by _place before its cast
+        if getattr(getattr(a, "dtype", None), "kind", None) == "c":
+            require_real(name, a)
     n, p = _source_len(x), len(p0)
     if sigma is not None and len(sigma.shape) != 0:  # a scalar is broadcast per chunk
         if len(sigma.shape) != 1:
@@ -849,6 +876,7 @@ def tsqr_r_factor(
         If ``n`` is given and the pass saw a different number of points, or a
         factory source yields a different count from its expected ``n``.
     """
+    require_x64()
     th = jnp.asarray(theta, dtype=jnp.float64)
     if (
         jac is None
@@ -861,10 +889,12 @@ def tsqr_r_factor(
         else iter_blocks(*source, chunk)
     )
     count = jnp.asarray(0)
-    for xc, _, sc, mask in blocks:  # exhausted: a factory checks its count at the end
-        Jc = jac(th, xc, mask) if sc is None else jac(th, xc, sc, mask)
-        R = _qr_append(R, Jc)
-        count = count + jnp.sum(mask)
+    with closing_on_error(source):
+        # exhausted below, so a factory checks its count at the end
+        for xc, _, sc, mask in blocks:
+            Jc = jac(th, xc, mask) if sc is None else jac(th, xc, sc, mask)
+            R = _qr_append(R, Jc)
+            count = count + jnp.sum(mask)
     if n is not None and int(count) != n:
         raise ValueError(
             f"the covariance pass saw {int(count)} points, expected {n}: the source "
@@ -1042,6 +1072,7 @@ def exact_lm_fit(  # noqa: C901 - ported LM loop kept intact from the prototype
     chunk (default 4,194,304 rows), so pass one of them for small factories. The model
     contract probe runs on the leading blocks of pass 1, joined until they hold at least 2
     points; a factory yielding fewer than 2 points in total raises ``ValueError``.
+    Each pass's iterator is closed, if it has ``close()``, once the pass has read it.
 
     ``ValueError`` is raised for non-finite ``x``/``y`` (when ``check_finite``), a ``sigma``
     that is not a scalar or 1-D, of the wrong length, non-finite or zero, a non-finite cost,
@@ -1096,13 +1127,19 @@ def exact_lm_fit(  # noqa: C901 - ported LM loop kept intact from the prototype
         As described above; also for a ``p0`` that is not a finite 1-D vector,
         an invalid ``memory_limit_gb`` or ``chunk_size``, invalid tolerances or
         ``max_nfev``, a model that is not pointwise, and a source whose length
-        changes between passes.
+        changes between passes; also for complex ``x``, ``y``, ``sigma`` or
+        ``bounds``.
+    TypeError
+        If ``p0`` is complex.
     """
+    require_x64()
     if not 0 < LAM0 <= LAMBDA_MAX:
         raise ValueError(f"LAM0 must satisfy 0 < LAM0 <= {LAMBDA_MAX:g}")
     ftol, xtol, gtol = _check_tolerances(ftol, xtol, gtol)
     absolute_sigma = coerce_absolute_sigma(absolute_sigma)
-    p0_arr = np.asarray(p0, np.float64)
+    # read once; x, y and sigma may be lazy sources, read block by block later
+    p0, bounds = map(read_host, (p0, bounds))
+    p0_arr = as_real_p0(p0)
     if p0_arr.ndim != 1 or not np.isfinite(p0_arr).all():
         raise ValueError(f"p0 must be a finite 1-D parameter vector, got {p0!r}")
     p0 = p0_arr
@@ -1118,10 +1155,10 @@ def exact_lm_fit(  # noqa: C901 - ported LM loop kept intact from the prototype
         )
     else:
         # lists and tuples have no .shape; array-likes (ndarray, JAX, memmap, ...) are never copied
-        x = x if hasattr(x, "shape") else np.asarray(x)
-        y = y if hasattr(y, "shape") else np.asarray(y)
+        x = x if hasattr(x, "shape") else np.asarray(read_host(x))
+        y = y if hasattr(y, "shape") else np.asarray(read_host(y))
         if sigma is not None and not hasattr(sigma, "shape"):
-            sigma = np.asarray(sigma)
+            sigma = np.asarray(read_host(sigma))
         n, p, lo, hi = _check_inputs(x, y, p0, sigma, bounds, n_points)
         chunk = derive_chunk_size(n, p, memory_limit_gb, chunk_size)
     max_nfev = validate_max_nfev(max_nfev)
@@ -1129,7 +1166,7 @@ def exact_lm_fit(  # noqa: C901 - ported LM loop kept intact from the prototype
         max_nfev = 100 * p
 
     def evaluate(theta: np.ndarray, nfev: int, first: bool = False) -> PassStats:
-        try:
+        with x64_restored():  # runs the user model
             st = run_pass(
                 stats,
                 theta,
@@ -1138,10 +1175,6 @@ def exact_lm_fit(  # noqa: C901 - ported LM loop kept intact from the prototype
                 check_finite=first and check_finite,
                 check_sigma=first,
             )
-        except BaseException:
-            if isinstance(source, FactorySource):
-                source.close()
-            raise
         if (
             not factory and st.n_seen != n
         ):  # factory sources verify their count per pass
@@ -1155,19 +1188,17 @@ def exact_lm_fit(  # noqa: C901 - ported LM loop kept intact from the prototype
 
     theta = np.clip(p0_arr, lo, hi)
     source, weighted = _open_source(x, y, sigma, chunk, p, memory_limit_gb, n)
-    if isinstance(source, FactorySource):
-        try:
+    # x64_restored: both blocks run the user model
+    with x64_restored(), closing_on_error(source):  # pass 1 is already open
+        if isinstance(source, FactorySource):
             check_model_contract(model, theta, source.first_x)
-        except BaseException:
-            source.close()
-            raise
-    else:
-        # at least 2 points even for chunk_size=1: a 1-point probe proves nothing
-        check_model_contract(model, theta, _block(x, 0, min(n, max(chunk, 2))))
-    # blocks reach the kernel as float64 (chunk, ...) arrays: trace the model for exactly that
-    tail = np.shape(source.first_x if isinstance(source, FactorySource) else x)[1:]
-    x_block = jax.ShapeDtypeStruct((chunk, *tail), jnp.float64)
-    model, stats, jac = _cached_stats(model, x_block, p, weighted)
+        else:
+            # at least 2 points even for chunk_size=1: a 1-point probe proves nothing
+            check_model_contract(model, theta, _block(x, 0, min(n, max(chunk, 2))))
+        # blocks reach the kernel as float64 (chunk, ...) arrays: trace for exactly that
+        tail = np.shape(source.first_x if isinstance(source, FactorySource) else x)[1:]
+        x_block = jax.ShapeDtypeStruct((chunk, *tail), jnp.float64)
+        model, stats, jac = _cached_stats(model, x_block, p, weighted)
     st = evaluate(theta, 1, first=True)
     if isinstance(source, FactorySource):
         n = source.n  # counted (or verified against n_points) during pass 1
@@ -1198,7 +1229,7 @@ def exact_lm_fit(  # noqa: C901 - ported LM loop kept intact from the prototype
         st.rel_resid
     )  # max relative residual at the current iterate (NaN: never exact)
     nfev, lam, nu = 1, LAM0, 2.0
-    D = np.zeros(p)  # Moré running maximum of diag(H)
+    D_max = np.zeros(p)  # Moré running maximum of diag(H), as measured
     vetoed: Termination | None = None  # step stop the last accepted step was refused
     while True:
         free = free_set(theta, g, lo, hi)
@@ -1206,7 +1237,7 @@ def exact_lm_fit(  # noqa: C901 - ported LM loop kept intact from the prototype
             cost, g, H, free, theta, lo, hi, gtol, ftol, rel <= EXACT_FIT_EPS
         )
         Hf, gf = H[np.ix_(free, free)], g[free]
-        D = _damping(D, H)
+        D_max, D = _damping(D_max, H)
         polished = 0
         while termination == "ftol" and nfev < max_nfev:
             # The certificate stops before a step it bounds by ftol*F; take that undamped
@@ -1257,7 +1288,7 @@ def exact_lm_fit(  # noqa: C901 - ported LM loop kept intact from the prototype
             ):
                 break
             Hf, gf = H[np.ix_(free, free)], g[free]
-            D = _damping(D, H)
+            D_max, D = _damping(D_max, H)
         if polished:
             # Certify the point that is returned: the polish is judged by the step and the
             # cost (which rounding can leave unchanged), so a cost that fell or stayed put
@@ -1267,7 +1298,7 @@ def exact_lm_fit(  # noqa: C901 - ported LM loop kept intact from the prototype
                 cost, g, H, free, theta, lo, hi, gtol, ftol, rel <= EXACT_FIT_EPS
             )
             Hf, gf = H[np.ix_(free, free)], g[free]
-            D = _damping(D, H)
+            D_max, D = _damping(D_max, H)
         if termination:
             break
         if nfev >= max_nfev:

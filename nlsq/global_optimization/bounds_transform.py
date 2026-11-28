@@ -15,6 +15,8 @@ from typing import TYPE_CHECKING
 import jax
 import jax.numpy as jnp
 
+from nlsq.config import require_x64, to_float64
+
 if TYPE_CHECKING:
     from jax import Array
 
@@ -26,8 +28,9 @@ __all__ = [
 
 
 def _as_float(a: Array) -> Array:
-    """Promote integer/bool input so ``ub - lb`` cannot wrap in the integer dtype."""
-    a = jnp.asarray(a)
+    """Widen to float64; integer input would wrap in ``ub - lb``."""
+    require_x64()  # before asarray, which would otherwise narrow float64 input
+    a = to_float64(jnp.asarray(a))
     return a if jnp.issubdtype(a.dtype, jnp.floating) else a.astype(float)
 
 
@@ -39,7 +42,9 @@ def transform_to_bounds(
     """Transform unbounded CMA-ES samples to bounded parameter space.
 
     Uses sigmoid transformation for smooth, differentiable bounds handling:
-    x_bounded = lb + (ub - lb) * sigmoid(x_unbounded)
+    x_bounded = lb + (ub - lb) * sigmoid(x_unbounded), evaluated as
+    ub - (ub - lb) * sigmoid(-x_unbounded) for positive ``x_unbounded`` to keep
+    precision near ``ub``, and clipped to ``[lb, ub]``.
 
     Parameters
     ----------
@@ -63,18 +68,21 @@ def transform_to_bounds(
     >>> lb = jnp.array([0.0, 0.0, 0.0])
     >>> ub = jnp.array([1.0, 10.0, 100.0])
     >>> transform_to_bounds(x, lb, ub)
-    Array([0.5, 7.310586, 26.894142], dtype=float32)
+    Array([ 0.5       ,  7.31058579, 26.89414214], dtype=float64)
     """
-    # jax.nn.sigmoid is a numerically stable piecewise implementation (no
-    # exp() overflow for large |x|) and, unlike a two-branch jnp.where,
-    # never evaluates a diverging exp() in the branch not taken -- that
-    # inactive-branch overflow can still poison reverse-mode AD gradients
-    # through jnp.where.
-    sigmoid_x = jax.nn.sigmoid(x_unbounded)
-
-    # Map to bounds: lb + (ub - lb) * sigmoid(x)
+    x_unbounded = _as_float(x_unbounded)
     lower_bounds, upper_bounds = _as_float(lower_bounds), _as_float(upper_bounds)
-    return lower_bounds + (upper_bounds - lower_bounds) * sigmoid_x
+    width = upper_bounds - lower_bounds
+
+    # Map each half from its nearer endpoint: lb + width * sigmoid(x) rounds
+    # away a small ub (lb=-1e12, ub=-1e-6) and can even pass it. Both branches
+    # are safe under jnp.where: jax.nn.sigmoid never overflows for large |x|.
+    mapped = jnp.where(
+        x_unbounded > 0,
+        upper_bounds - width * jax.nn.sigmoid(-x_unbounded),
+        lower_bounds + width * jax.nn.sigmoid(x_unbounded),
+    )
+    return jnp.clip(mapped, lower_bounds, upper_bounds)
 
 
 def transform_from_bounds(
@@ -111,7 +119,7 @@ def transform_from_bounds(
     >>> lb = jnp.array([0.0, 0.0, 0.0])
     >>> ub = jnp.array([1.0, 10.0, 100.0])
     >>> transform_from_bounds(x, lb, ub)
-    Array([0., 0., 0.], dtype=float32)
+    Array([0., 0., 0.], dtype=float64)
     """
     # Normalize to [0, 1]
     x_bounded = _as_float(x_bounded)

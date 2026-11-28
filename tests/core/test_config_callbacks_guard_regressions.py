@@ -19,9 +19,9 @@ def test_x64_controls_follow_live_jax_flag():
         JAXConfig.enable_x64(True)
         assert bool(jax.config.jax_enable_x64) is True
         jax.config.update("jax_enable_x64", False)
-        with JAXConfig.precision_context(True):
+        with JAXConfig.precision_context():
             assert bool(jax.config.jax_enable_x64) is True
-        assert bool(jax.config.jax_enable_x64) is False
+        assert bool(jax.config.jax_enable_x64) is True  # never restored to float32
     finally:
         jax.config.update("jax_enable_x64", original)
         JAXConfig.is_x64_enabled()

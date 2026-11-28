@@ -32,7 +32,7 @@ nlsq.least_squares : Lower-level interface with loss function control
 """
 
 # Initialize JAX configuration through central config
-from nlsq.config import JAXConfig
+from nlsq.config import JAXConfig, model_output, require_x64, to_float64
 
 _jax_config = JAXConfig()
 
@@ -105,21 +105,29 @@ def _arctan2(z):
 
 @jit
 def _zscale(f, f_scale):
-    return (f / f_scale) ** 2
+    # the scale too: int residuals over a float16 scale would give a float16 z
+    return (to_float64(f) / to_float64(f_scale)) ** 2
+
+
+def _working_scale(f_scale, rho0):
+    # square in rho's (widened) floating dtype: int16 256**2 overflows to 0
+    return jnp.asarray(f_scale, dtype=jnp.result_type(to_float64(rho0), float))
 
 
 @jit
 def _calculate_cost(f_scale, rho, data_mask):
     # data_mask=None (the public default) means every point counts
-    cost_array = rho[0] if data_mask is None else jnp.where(data_mask, rho[0], 0)
-    return 0.5 * f_scale**2 * jnp.sum(cost_array)
+    rho0 = to_float64(rho[0])  # a custom loss may return a narrow float
+    cost_array = rho0 if data_mask is None else jnp.where(data_mask, rho0, 0)
+    return 0.5 * _working_scale(f_scale, rho0) ** 2 * jnp.sum(cost_array)
 
 
 @jit
 def _scale_rhos(rho, f_scale):
-    rho0 = rho[0] * f_scale**2
+    scale_sq = _working_scale(f_scale, rho[0]) ** 2
+    rho0 = rho[0] * scale_sq
     rho1 = rho[1]
-    rho2 = rho[2] / f_scale**2
+    rho2 = rho[2] / scale_sq
     return _stack_rhos(rho0, rho1, rho2)
 
 
@@ -316,6 +324,7 @@ class LossFunctionsJIT:
             trailing shape of ``z``. With ``cost_only=True`` the ``rho1`` and
             ``rho2`` rows are zeros.
         """
+        z = to_float64(z, integers=True)  # also switches x64 back on
         rho0, mask = self.huber1(z)
         return self._rhos(rho0, cost_only, lambda: self.huber2(z, mask))
 
@@ -346,6 +355,7 @@ class LossFunctionsJIT:
             trailing shape of ``z``. With ``cost_only=True`` the ``rho1`` and
             ``rho2`` rows are zeros.
         """
+        z = to_float64(z, integers=True)  # also switches x64 back on
         rho0, t = self.soft_l1_1(z)
         return self._rhos(rho0, cost_only, lambda: self.soft_l1_2(t))
 
@@ -376,6 +386,7 @@ class LossFunctionsJIT:
             trailing shape of ``z``. With ``cost_only=True`` the ``rho1`` and
             ``rho2`` rows are zeros.
         """
+        z = to_float64(z, integers=True)  # also switches x64 back on
         rho0 = self.cauchy1(z)
         return self._rhos(rho0, cost_only, lambda: self.cauchy2(z))
 
@@ -406,6 +417,7 @@ class LossFunctionsJIT:
             trailing shape of ``z``. With ``cost_only=True`` the ``rho1`` and
             ``rho2`` rows are zeros.
         """
+        z = to_float64(z, integers=True)  # also switches x64 back on
         rho0 = self.arctan1(z)
         return self._rhos(rho0, cost_only, lambda: self.arctan2(z))
 
@@ -452,6 +464,7 @@ class LossFunctionsJIT:
         """
 
         def loss_function(f, f_scale, data_mask=None, cost_only=False):
+            require_x64()
             if cost_only and data_mask is not None:
                 # excluded rows must not enter the nonlinear ops (0 * NaN in grad)
                 f = jnp.where(data_mask, f, 0)
@@ -495,6 +508,7 @@ class LossFunctionsJIT:
             ``None`` for ``"linear"`` (plain least squares); otherwise a function
             ``loss_function(f, f_scale, data_mask=None, cost_only=False)``.
         """
+        require_x64()
         if loss == "linear":
             return None
 
@@ -502,10 +516,15 @@ class LossFunctionsJIT:
             return self.loss_funcs[loss]
 
         def loss_function(f, f_scale, data_mask=None, cost_only=False):
+            require_x64()
             if cost_only and data_mask is not None:
                 f = jnp.where(data_mask, f, 0)
             z = self.zscale(f, f_scale)
             rho = loss(z)
+            if isinstance(rho, (tuple, list)):  # widened row by row: stays a tuple
+                rho = tuple(model_output(r) for r in rho)
+            else:
+                rho = model_output(rho)
             if cost_only:
                 return self.calculate_cost(f_scale, rho, data_mask)
             rho = self.scale_rhos(rho, f_scale)

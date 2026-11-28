@@ -32,13 +32,16 @@ nlsq.precision.parameter_estimation : Automatic parameter estimation
 nlsq.core.minpack.curve_fit : Main curve fitting function
 """
 
+import functools
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any, Protocol, Union, runtime_checkable
 
 import jax
 import jax.numpy as jnp
 import numpy as np
+
+from nlsq.config import require_x64, to_float64
 
 # Type aliases for clarity
 # Note: ArrayLike uses numpy/jax arrays. Lists should be converted to arrays
@@ -87,6 +90,28 @@ class FittableFunction(Protocol):
         ...
 
 
+def _model_inputs(x, *params):
+    """``x`` and the parameters of a built-in model, ready to compute in float64.
+
+    Parameters
+    ----------
+    x : array_like or tracer
+        Independent variable as passed to a built-in model.
+    *params : array_like or tracer
+        Parameter values as passed to a built-in model.
+
+    Returns
+    -------
+    tuple
+        ``(x, *params)`` in float64 (complex values unchanged); a sequence ``x``
+        becomes a JAX array.
+    """
+    require_x64()  # before asarray, which would otherwise narrow float64 input
+    if isinstance(x, Sequence):
+        x = jnp.asarray(x)
+    return to_float64((x, *params), integers=True)
+
+
 def _attach_methods(
     func: Callable[..., ArrayLike],
     estimate_p0_func: Callable[[np.ndarray, np.ndarray], ParameterList],
@@ -96,7 +121,14 @@ def _attach_methods(
 
     This is a typed helper that avoids scattered type: ignore comments.
     """
-    object.__setattr__(func, "estimate_p0", estimate_p0_func)
+
+    @functools.wraps(estimate_p0_func)
+    def estimate_p0(xdata, ydata):
+        # NumPy would otherwise estimate narrow data in its own precision
+        data = (np.asarray(xdata), np.asarray(ydata))
+        return estimate_p0_func(*to_float64(data, integers=True))
+
+    object.__setattr__(func, "estimate_p0", estimate_p0)
     object.__setattr__(func, "bounds", bounds_func)
 
 
@@ -133,6 +165,7 @@ def linear(x: ArrayLike, a: float, b: float) -> ArrayReturn:
     >>> popt, pcov = curve_fit(linear, x, y, p0='auto')
     >>> print(f"Slope: {popt[0]:.2f}, Intercept: {popt[1]:.2f}")
     """
+    x, a, b = _model_inputs(x, a, b)
     return a * x + b
 
 
@@ -226,6 +259,7 @@ def exponential_decay(x: ArrayLike, a: float, b: float, c: float) -> ArrayReturn
     >>> popt, pcov = curve_fit(exponential_decay, x, y, p0='auto')
     >>> print(f"Half-life: {np.log(2)/popt[1]:.2f}")
     """
+    x, a, b, c = _model_inputs(x, a, b, c)
     return a * jnp.exp(-b * x) + c
 
 
@@ -374,6 +408,7 @@ def exponential_growth(x: ArrayLike, a: float, b: float, c: float) -> ArrayRetur
     >>> popt, pcov = curve_fit(exponential_growth, x, y, p0='auto')
     >>> print(f"Doubling time: {np.log(2)/popt[1]:.2f}")
     """
+    x, a, b, c = _model_inputs(x, a, b, c)
     return a * jnp.exp(b * x) + c
 
 
@@ -474,6 +509,7 @@ def gaussian(x: ArrayLike, amp: float, mu: float, sigma: float) -> ArrayReturn:
     >>> popt, pcov = curve_fit(gaussian, x, y, p0='auto')
     >>> print(f"Peak at {popt[1]:.2f}, FWHM = {2.355*popt[2]:.2f}")
     """
+    x, amp, mu, sigma = _model_inputs(x, amp, mu, sigma)
     return amp * jnp.exp(-((x - mu) ** 2) / (2 * sigma**2))
 
 
@@ -585,6 +621,7 @@ def lorentzian(x: ArrayLike, amp: float, x0: float, gamma: float) -> ArrayReturn
     >>> popt, pcov = curve_fit(lorentzian, x, y, p0='auto')
     >>> print(f"Peak at {popt[1]:.2f}, FWHM = {2*popt[2]:.2f}")
     """
+    x, amp, x0, gamma = _model_inputs(x, amp, x0, gamma)
     return amp / (1 + ((x - x0) / gamma) ** 2)
 
 
@@ -696,6 +733,7 @@ def sigmoid(x: ArrayLike, L: float, x0: float, k: float, b: float) -> ArrayRetur
     >>> popt, pcov = curve_fit(sigmoid, x, y, p0='auto')
     >>> print(f"EC50 (midpoint): {popt[1]:.2f}")
     """
+    x, L, x0, k, b = _model_inputs(x, L, x0, k, b)
     # jax.nn.sigmoid: same value, but no inf/inf NaN in the Jacobian when exp saturates
     return L * jax.nn.sigmoid(k * (x - x0)) + b
 
@@ -796,6 +834,7 @@ def power_law(x: ArrayLike, a: float, b: float) -> ArrayReturn:
     >>> popt, pcov = curve_fit(power_law, x, y, p0='auto')
     >>> print(f"Scaling exponent: {popt[1]:.2f}")
     """
+    x, a, b = _model_inputs(x, a, b)
     return a * jnp.power(x, b)
 
 
@@ -909,6 +948,7 @@ def polynomial(degree: int) -> Callable:
         """Polynomial function with coefficients from highest to lowest degree."""
         if len(coeffs) != degree + 1:
             raise ValueError(f"Expected {degree + 1} coefficients, got {len(coeffs)}")
+        x, *coeffs = _model_inputs(x, *coeffs)
         return jnp.polyval(jnp.array(coeffs), x)
 
     def estimate_p0_poly(xdata: np.ndarray, ydata: np.ndarray) -> list[float]:

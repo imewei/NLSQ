@@ -19,6 +19,7 @@ import time
 
 import numpy as np
 
+from nlsq.config import require_x64
 from nlsq.diagnostics.recommendations import get_recommendation
 from nlsq.diagnostics.types import (
     DiagnosticsConfig,
@@ -262,6 +263,7 @@ class IdentifiabilityAnalyzer:
         3. Correlation matrix extraction
         4. Issue detection based on thresholds
         """
+        require_x64()
         start_time = time.perf_counter()
 
         # Validate input
@@ -296,6 +298,7 @@ class IdentifiabilityAnalyzer:
         IdentifiabilityReport
             Report containing analysis results and any detected issues.
         """
+        require_x64()
         start_time = time.perf_counter()
 
         # Validate FIM

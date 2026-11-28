@@ -29,11 +29,13 @@ __all__ = [
     "coerce_absolute_sigma",
     "is_integral",
     "is_integral_count",
+    "require_real",
     "require_usable_tolerances",
     "validate_f_scale",
     "validate_max_nfev",
     "validate_tolerance",
     "validate_tr_solver",
+    "warn_ignored_call_args",
 ]
 
 _EPS = float(np.finfo(float).eps)
@@ -207,6 +209,60 @@ def validate_max_nfev(
     raise ValueError(f"`max_nfev` must be None or positive integer, got {value!r}.")
 
 
+def warn_ignored_call_args(args: Any, kwargs: Any) -> None:
+    """Warn that ``args``/``kwargs`` of a data fit never reach the model.
+
+    Parameters
+    ----------
+    args : Any
+        The extra positional arguments the caller passed.
+    kwargs : Any
+        The extra keyword arguments the caller passed.
+
+    Warns
+    -----
+    OptimizeWarning
+        If either one is neither ``None`` nor an empty tuple, list or dict.
+    """
+    ignored = [
+        f"`{name}`"
+        for name, value in (("args", args), ("kwargs", kwargs))
+        # no len(): scalar arrays define it and raise
+        if value is not None
+        and not (isinstance(value, (tuple, list, dict)) and not value)
+    ]
+    if not ignored:
+        return
+    warnings.warn(
+        f"{' and '.join(ignored)} ignored: with `xdata` and `ydata` the model is "
+        "called as f(xdata, *params). Capture extra values in the model with a "
+        "closure instead.",
+        OptimizeWarning,
+        skip_file_prefixes=_NLSQ_DIR,
+    )
+
+
+def require_real(name: str, value: Any) -> None:
+    """Reject complex input, naming the argument.
+
+    Parameters
+    ----------
+    name : str
+        Argument name used in the message.
+    value : Any
+        The value to check.
+
+    Raises
+    ------
+    ValueError
+        If ``value`` is complex (see :func:`has_complex`).
+    """
+    if has_complex(value):
+        raise ValueError(
+            f"`{name}` must be real-valued; complex input is not supported."
+        )
+
+
 def has_complex(a: Any) -> bool:
     """True when ``a`` is complex, including an object array that boxes a complex scalar.
 
@@ -283,7 +339,7 @@ def validate_tr_solver(tr_solver: Any) -> None:
     ValueError
         If ``tr_solver`` is not one of the accepted values.
     """
-    # "sparse" is set internally after validation; "cg" is a trf.py branch.
+    # "sparse" warns and falls back to an implemented solver; "cg" is a trf.py branch.
     if tr_solver not in (None, "exact", "lsmr", "sparse", "cg"):
         raise ValueError(
             "`tr_solver` must be None, 'exact', 'lsmr', 'sparse' or 'cg', "
@@ -292,7 +348,7 @@ def validate_tr_solver(tr_solver: Any) -> None:
 
 
 def validate_f_scale(f_scale: Any) -> None:
-    """Raise ``ValueError`` unless ``f_scale`` is positive and finite.
+    """Raise ``ValueError`` unless ``f_scale`` is a positive, finite, real scalar.
 
     Parameters
     ----------
@@ -302,12 +358,19 @@ def validate_f_scale(f_scale: Any) -> None:
     Raises
     ------
     ValueError
-        If ``f_scale`` is not finite or is not greater than zero.
+        If ``f_scale`` is complex, holds more or fewer than one value, is not
+        finite or is not greater than zero.
     TypeError
         If ``f_scale`` is not numeric.
     """
-    if not (np.isfinite(f_scale) and f_scale > 0):
-        raise ValueError(f"`f_scale` must be positive and finite, got {f_scale!r}.")
+    if (
+        has_complex(f_scale)  # numpy orders complex scalars, so `> 0` can pass
+        or np.size(f_scale) != 1
+        or not (np.isfinite(f_scale) and f_scale > 0)
+    ):
+        raise ValueError(
+            f"`f_scale` must be a positive and finite real scalar, got {f_scale!r}."
+        )
 
 
 def validate_tolerance(name: str, tol: Any, *, strict: bool = False) -> float:

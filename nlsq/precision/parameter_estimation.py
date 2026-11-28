@@ -72,6 +72,10 @@ from collections.abc import Callable
 
 import numpy as np
 
+from nlsq.config import (
+    to_float64,
+    x64_restored,
+)
 from nlsq.utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -79,8 +83,7 @@ logger = get_logger(__name__)
 
 def _as_float64(a):
     """Widen integer / low-precision floats so ranges cannot wrap or overflow."""
-    a = np.asarray(a)
-    return a.astype(np.float64) if a.dtype.kind in "iubf" else a
+    return to_float64(np.asarray(a), integers=True)
 
 
 def _sorted_by_x(xdata, ydata):
@@ -211,7 +214,7 @@ def estimate_initial_parameters(
     if p0 is not None:
         # Check if p0 is the string "auto" (not an array)
         if not (isinstance(p0, str) and p0 == "auto"):
-            return np.asarray(p0)
+            return _as_float64(p0)
 
     # Only observations with finite x and y inform p0 (also for custom estimators)
     xdata, ydata = _finite_points(xdata, ydata)
@@ -219,7 +222,8 @@ def estimate_initial_parameters(
     # Check if function has custom estimation method (for library functions)
     if hasattr(f, "estimate_p0"):
         try:
-            est = np.asarray(f.estimate_p0(xdata, ydata), dtype=np.float64)
+            with x64_restored():  # user code
+                est = np.asarray(f.estimate_p0(xdata, ydata), dtype=np.float64)
             if not np.isfinite(est).all():
                 raise ValueError("estimate_p0 returned non-finite values")
             return est

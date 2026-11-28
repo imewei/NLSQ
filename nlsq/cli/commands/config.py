@@ -15,7 +15,9 @@ From command line:
 import contextlib
 import os
 import secrets
+import shlex
 import shutil
+import subprocess
 import tempfile
 from pathlib import Path
 
@@ -184,7 +186,15 @@ def run_config(
             print(
                 f"  1. Edit {names['workflow']} with your data path and model settings",
             )
-            print(f"  2. Run: nlsq fit {names['workflow']}")
+            # quoted for the user's shell: a name with spaces is one argument
+            quoted = (
+                subprocess.list2cmdline([names["workflow"]])
+                if os.name == "nt"
+                else shlex.quote(names["workflow"])
+            )
+            # "--" ends the options, or a leading-dash name is parsed as one
+            marker = "-- " if names["workflow"].startswith("-") else ""
+            print(f"  2. Run: nlsq fit {marker}{quoted}")
         if copy_model:
             print(f"  - Edit {names['custom model']} to define your model function")
             print(

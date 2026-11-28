@@ -92,7 +92,7 @@ def analyze_failure(
             recommendations.append("✓ Consider parameter scaling with x_scale")
 
     # Check max iterations
-    if hasattr(result, "nfev") and result.nfev >= max_nfev:
+    if max_nfev is not None and hasattr(result, "nfev") and result.nfev >= max_nfev:
         reasons.append(f"Reached maximum function evaluations ({max_nfev})")
         recommendations.append(f"✓ Increase iteration limit: max_nfev={max_nfev * 2}")
         recommendations.append("✓ Provide better initial guess p0")

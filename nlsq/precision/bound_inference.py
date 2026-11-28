@@ -24,6 +24,8 @@ from typing import Any
 
 import numpy as np
 
+from nlsq.config import require_x64
+
 __all__ = [
     "BoundsInference",
     "infer_bounds",
@@ -286,6 +288,7 @@ def infer_bounds(
 
     >>> bounds = infer_bounds(x, y, p0, enforce_positivity=False)
     """
+    require_x64()
     inference = BoundsInference(
         xdata,
         ydata,
@@ -599,11 +602,14 @@ def analyze_bounds_quality(
     >>> print(f"Feasible: {analysis['is_feasible']}")
     >>> print(f"Average bound ratio: {analysis['avg_bound_ratio']:.1f}")
     """
-    lower, upper = bounds
+    lower, upper = (np.asarray(b) for b in bounds)
     p0 = np.asarray(p0)
 
-    # Check feasibility (vectorized)
+    # Check feasibility (vectorized), before float64 can round large integers
     is_feasible = np.all((p0 >= lower) & (p0 <= upper))
+
+    # float64 so integer bounds cannot wrap in ub - lb or abs()
+    lower, upper, p0 = (np.asarray(a, dtype=float) for a in (lower, upper, p0))
 
     # Compute bound ratios vectorized
     # Case 1: lower > 0 -> ratio = upper / lower
@@ -618,7 +624,8 @@ def analyze_bounds_quality(
     # Create safe divisor to avoid divide by zero warning
     # Use 1.0 where lower <= 0, actual lower value where lower > 0
     safe_lower = np.where(lower > 0, lower, 1.0)
-    safe_max_abs = np.where(max_abs > 0, max_abs, 1.0)
+    # an infinite bound must not become the divisor: inf / inf is nan
+    safe_max_abs = np.where((max_abs > 0) & np.isfinite(max_abs), max_abs, 1.0)
 
     # Compute all three cases with safe divisors
     # Case 1: lower > 0 -> upper / lower

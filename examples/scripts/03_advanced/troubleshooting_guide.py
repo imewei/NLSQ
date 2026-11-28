@@ -642,7 +642,7 @@ print("━" * 80)
 # | High residuals, poor fit | Wrong model | Add missing terms, check functional form |
 # | NaN or Inf errors | Numerical overflow | Rescale parameters, rewrite model |
 # | Very slow (>10s) | JIT compilation | Normal for first call, faster after |
-# | Memory error | Too much data | Downsample, use float32, or chunk |
+# | Memory error | Too much data | Use curve_fit_large or smaller chunks |
 # | Singular matrix | Redundant parameters | Simplify model, add bounds |
 # | Parameters hit bounds | Bounds too tight | Relax bounds or remove them |
 # | JAX tracer error | if/while in model | Use jnp.where or jax.lax.cond |

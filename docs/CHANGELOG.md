@@ -1,6 +1,22 @@
 # Documentation Changelog
 
 ## Unreleased
+- `reference/global_optimization` lists the warnings multi-start repeats for the winning start; `howto/advanced_api`
+  says the solver is dense and `jac_sparsity` is ignored; `Raises` sections for the `jax.enable_x64(False)` context
+  error; the model-registry docstring says `typing.Literal` is never waived; `reference/configuration` names the routes
+  that reject `args`.
+- `reference/configuration` and the `least_squares` docstring say that ignored `args`/`kwargs` now warn.
+- 64-bit precision is mandatory: `reference/configuration` says `NLSQ_DISABLE_X64` is ignored. The custom-model
+  template warns that `typing.Literal` is rejected. Examples (script and notebook): the momentum-SGD parameters in
+  `custom_algorithms_advanced` are float64, `troubleshooting_guide` no longer suggests float32 for memory errors, and
+  `ml_integration_tutorial` says NLSQ always uses float64. Dropped a stale line number in
+  `batch_fitting_optimistix`.
+- `reference/configuration` gains a Precision section (outputs widened, rounding not restorable, `args`/`kwargs`
+  rules, complex outputs); `reference/cli` and the CLI templates say `trusted: true` does not lift the
+  `typing.Literal` rule; the section also covers callbacks, chunk factories, data iterators, data sources, input
+  conversions and plugins that switch 64-bit off, and models that must not; the `least_squares` docstring says when
+  `args`/`kwargs` are used; the `predict_memory_requirement` and `MemoryBudget` docstrings say a narrower dtype
+  changes the memory estimate only.
 
 ## v0.8.1 (2026-11-21)
 - Docstring-only: seven numpydoc section reorders (`intersect_trust_region_jax`, `precision_context`, `merge_bounds`,

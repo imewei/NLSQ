@@ -317,7 +317,9 @@ class FittingOptionsPage(QWidget):
         with QSignalBlocker(self._param_config):
             self._param_config._auto_p0_check.setChecked(state.auto_p0)
             if state.p0 is not None or state.bounds is not None:
-                self._param_config.set_values(state.p0 or [], state.bounds)
+                self._param_config.set_values(
+                    [] if state.p0 is None else state.p0, state.bounds
+                )
 
     def _on_mode_changed(self, mode_id: int) -> None:
         """Handle mode change.
@@ -361,7 +363,9 @@ class FittingOptionsPage(QWidget):
             with QSignalBlocker(self._param_config):
                 self._param_config.set_param_names(param_names)
                 if state.p0 is not None or state.bounds is not None:
-                    self._param_config.set_values(state.p0 or [], state.bounds)
+                    self._param_config.set_values(
+                        [] if state.p0 is None else state.p0, state.bounds
+                    )
 
     def run_fit(self) -> None:
         """Execute the curve fitting operation."""

@@ -579,17 +579,23 @@ def _warned_inf_or_close(pcov, warn_cov, ref, rtol):
     return "finite"
 
 
-def test_pcov_from_jacobian_rank_deficient_hidden_cross_term_is_rejected():
-    # columns 0 and 2 identical: exact null vector [1, 0, -1]; the exact
-    # Moore-Penrose cross terms pcov[0,1] = pcov[2,1] = -5e-5 are not resolvable from
-    # the rounded singular vectors (a finite -1.06e-4 / 5.5e-6 pair used to be returned).
+def test_pcov_from_jacobian_rank_deficient_hidden_cross_term_is_accurate():
+    # columns 0 and 2 identical: exact null vector [1, 0, -1]. The Moore-Penrose cross
+    # terms pcov[0,1] = pcov[2,1] = -5e-5 are lost in the rounded singular vectors (a
+    # finite -1.06e-4 / 5.5e-6 pair was once returned) but not in the dependency form.
     J = np.array(
         [[1.0, 1e-12, 1.0], [0.0, 1e-4, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]
     )
     pcov, warn_cov, msgs = _rank_def_pcov(J, 4)
-    assert warn_cov
-    assert np.isposinf(pcov).all()
-    assert any("original parameter coordinates" in m for m in msgs)
+    assert not warn_cov
+    assert any("rank-deficient" in m for m in msgs)
+    # pinv(J^T J) = pinv(J) pinv(J)^T with J = J[:, :2] @ [[1, 0, 1], [0, 1, 0]]
+    B = np.array([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0]])
+    pinv_J = np.linalg.pinv(B) @ np.linalg.pinv(J[:, :2])
+    ref = pinv_J @ pinv_J.T
+    d = np.sqrt(np.diag(ref))
+    assert np.max(np.abs(pcov - ref) / np.outer(d, d)) <= 1e-4
+    np.testing.assert_allclose(pcov[[0, 2], 1], -5e-5, rtol=1e-4)
 
 
 @pytest.mark.parametrize("unit", [1e-15, 1.0, 1e15])

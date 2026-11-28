@@ -6,6 +6,12 @@ from typing import Any, cast
 
 import numpy as np
 
+from nlsq.config import (
+    model_output,
+    require_x64,
+    to_float64,
+    x64_restored,
+)
 from nlsq.result.optimize_result import OptimizeResult
 from nlsq.result.optimize_warning import OptimizeWarning
 
@@ -25,6 +31,21 @@ def _check_alpha(alpha) -> float:
 def _rel_diff(d1, d2) -> float:
     with np.errstate(all="ignore"):
         return np.linalg.norm(d1 - d2) / max(np.linalg.norm(d1), np.finfo(float).tiny)
+
+
+def call_model(model, x, params):
+    """``model(x, *params)`` outside the fitter, with ``x`` as the fitter passes it
+    if the model needs it.  Narrow float predictors are widened to float64."""
+    x = to_float64(x)
+    try:
+        with x64_restored():  # user code
+            return model_output(model(x, *params))
+    except AttributeError:
+        # a JAX-only model (e.g. ``x.at[...]``) on NumPy predictors
+        import jax.numpy as jnp
+
+        with x64_restored():
+            return model_output(model(jnp.asarray(x), *params))
 
 
 class CurveFitResult(OptimizeResult):
@@ -235,12 +256,16 @@ class CurveFitResult(OptimizeResult):
         Returns
         -------
         pcov : ndarray
-            Covariance matrix as NumPy array for SciPy compatibility.
+            Covariance matrix as a float64 NumPy array for SciPy compatibility.
         """
         # Access from dict, convert JAX arrays to NumPy
         _pcov = self.get("pcov")
-        if _pcov is not None:
-            return np.asarray(_pcov)
+        if _pcov is None:
+            return _pcov
+        _pcov = np.asarray(_pcov)
+        if _pcov.dtype != np.float64:
+            # widen once and store it, so that later edits are kept
+            self["pcov"] = _pcov = _pcov.astype(float)
         return _pcov
 
     @pcov.setter
@@ -310,7 +335,8 @@ class CurveFitResult(OptimizeResult):
         """Optimizer residual ``f - y`` with the sigma weighting undone.
 
         ``fun`` is ``(f - y) / sigma`` for a 1-D sigma and ``L^-1 (f - y)`` for
-        a covariance sigma (``C = L L^T``).
+        a covariance sigma (``C = L L^T``). A zero-weight row (``sigma=inf``) has
+        no recoverable residual and is NaN.
         """
         fun = np.asarray(self.fun, dtype=float)
         sigma = self.get("sigma")
@@ -318,7 +344,8 @@ class CurveFitResult(OptimizeResult):
             return fun
         sig = np.asarray(sigma, dtype=float)
         if sig.ndim == 0 or (sig.ndim == 1 and sig.shape == fun.shape):
-            return fun * sig
+            # NaN, not inf: inf would meet fun == 0 there and also raise a warning
+            return fun * np.where(np.isinf(sig), np.nan, sig)
         if sig.ndim == 2 and sig.shape == (fun.size, fun.size):
             return np.linalg.cholesky(sig) @ fun
         raise ValueError(
@@ -397,7 +424,7 @@ class CurveFitResult(OptimizeResult):
                 and self.get("ydata") is not None
             ):
                 return np.array(self.ydata) - np.array(
-                    self.model(self.xdata, *self.popt)
+                    call_model(self.model, self.xdata, self.popt)
                 )
             if self.get("ydata") is not None and self.get("fun") is not None:
                 # No model available: undo the sigma weighting of `fun`.
@@ -436,7 +463,7 @@ class CurveFitResult(OptimizeResult):
         if not hasattr(self, "ydata"):
             raise AttributeError("Cannot compute R²: ydata not available")
 
-        y = np.array(self.ydata)
+        y = np.asarray(self.ydata, dtype=float)  # float32 sums overflow
         used = self._used_rows()
         if used is not None:
             y = y[used]
@@ -599,7 +626,11 @@ class CurveFitResult(OptimizeResult):
 
             z = solve_triangular(np.linalg.cholesky(sig), r, lower=True)
             return float(z @ z)
-        return float(np.sum((r / sig) ** 2))
+        terms = (r / sig) ** 2
+        used = self._used_rows()
+        if used is not None:  # zero-weight rows add exactly 0, even where r is NaN
+            terms = np.where(used, terms, 0.0)
+        return float(np.sum(terms))
 
     def _information_criterion(self, name: str, penalty_per_param: float):
         if not hasattr(self, "ydata"):
@@ -791,7 +822,7 @@ class CurveFitResult(OptimizeResult):
             import jax
             import jax.numpy as jnp
 
-            jac = jax.jacfwd(lambda p: jnp.asarray(self.model(x, *p)))(
+            jac = jax.jacfwd(lambda p: jnp.asarray(call_model(self.model, x, p)))(
                 jnp.asarray(popt)
             )
             # a scalar model output (broadcast over the points) has a single row
@@ -840,8 +871,12 @@ class CurveFitResult(OptimizeResult):
         minus[i] -= h
         try:
             with np.errstate(all="ignore"):
-                f_plus = np.asarray(np.atleast_1d(self.model(x, *plus)), dtype=float)
-                f_minus = np.asarray(np.atleast_1d(self.model(x, *minus)), dtype=float)
+                f_plus = np.asarray(
+                    np.atleast_1d(call_model(self.model, x, plus)), dtype=float
+                )
+                f_minus = np.asarray(
+                    np.atleast_1d(call_model(self.model, x, minus)), dtype=float
+                )
                 dy = f_plus - f_minus
         except (ValueError, ArithmeticError) as exc:
             return np.array(np.nan), False, False, exc
@@ -999,6 +1034,7 @@ class CurveFitResult(OptimizeResult):
         >>> pi = result.prediction_interval()  # Use fitted x values
         >>> pi_new = result.prediction_interval(x_new)  # Use new x values
         """
+        require_x64()
         if not hasattr(self, "model"):
             raise AttributeError(
                 "Cannot compute prediction interval: model not available",
@@ -1060,10 +1096,10 @@ class CurveFitResult(OptimizeResult):
         return shape[-1]
 
     def _eval(self, x, *params) -> np.ndarray:
-        """Model values at ``x``; a scalar output is broadcast over the observations,
-        as the optimizer does."""
-        y = np.array(self.model(x, *params))
-        return np.full(self._n_obs(x), y) if y.ndim == 0 else y
+        """Model values at ``x``; a scalar or length-1 output is broadcast over the
+        observations, as the optimizer's ``model - ydata`` does."""
+        y = np.array(call_model(self.model, x, params))
+        return np.full(self._n_obs(x), y) if y.shape in ((), (1,)) else y
 
     def _noise_variance_at(self, x, n: int, dof: int):
         """Observation-noise variance for a prediction interval at ``x``.
@@ -1075,9 +1111,12 @@ class CurveFitResult(OptimizeResult):
         alone (``absolute_sigma=True``); ``sigma(x)`` is the data sigma at the
         data points and linearly interpolated in x elsewhere (1-D x only;
         ``np.interp`` clamps, so outside the data range ``sigma(x)`` is the edge
-        value, not an extrapolation). If the stored ``sigma`` does not match the
-        residuals (or is non-finite / non-positive) the pooled variance is used
-        and a ``RuntimeWarning`` is issued.
+        value, not an extrapolation). Where it cannot be interpolated (multi-D x, or
+        ``xdata`` not stored for every observation) the RMS of the finite sigma
+        is used, which is exact for a constant sigma; for a varying sigma without
+        aligned 1-D ``xdata`` a ``RuntimeWarning`` is issued. If the stored
+        ``sigma`` does not match the residuals (or is non-finite / non-positive)
+        the pooled variance is used and a ``RuntimeWarning`` is issued.
         """
         resid = np.asarray(self.residuals, dtype=float)
         sigma = self._effective_sigma()
@@ -1104,14 +1143,25 @@ class CurveFitResult(OptimizeResult):
                 xq = np.asarray(x, dtype=float)
                 if xq.shape == xd.shape and np.array_equal(xq, xd):
                     sig_x = sig
-                elif xd.ndim == 1 and xq.ndim == 1:
+                elif xd.shape == sig.shape and xq.ndim == 1:
                     order = np.argsort(xd[fin])
                     sig_x = np.interp(xq, xd[fin][order], sig[fin][order])
+                    # a predictor seen only by zero-weight rows keeps sigma=inf
+                    sig_x[np.isin(xq, xd[~fin]) & ~np.isin(xq, xd[fin])] = np.inf
                 else:
+                    if xd.ndim == 1 and xd.shape != sig.shape and np.ptp(sig[fin]):
+                        warnings.warn(
+                            "sigma varies between observations but xdata is not "
+                            "stored for each of them, so sigma(x) cannot be "
+                            "interpolated; using the RMS of sigma.",
+                            RuntimeWarning,
+                            stacklevel=3,
+                        )
                     sig_x = np.full(
                         self._n_obs(xq), float(np.sqrt(np.mean(sig[fin] ** 2)))
                     )
-                return scale * sig_x**2
+                with np.errstate(invalid="ignore"):  # exact fit: 0 * inf
+                    return np.where(np.isinf(sig_x), np.inf, scale * sig_x**2)
             warnings.warn(
                 "Stored sigma does not match the residuals (shape "
                 f"{sig.shape} vs {resid.shape}) or is non-finite/non-positive; "
@@ -1120,7 +1170,7 @@ class CurveFitResult(OptimizeResult):
                 RuntimeWarning,
                 stacklevel=3,
             )
-        return np.sum(resid**2) / dof
+        return np.sum(self._used_residuals() ** 2) / dof
 
     def confidence_band(self, x=None, alpha: float = 0.95):
         """Compute mean prediction confidence band.
@@ -1154,6 +1204,7 @@ class CurveFitResult(OptimizeResult):
         representing the uncertainty in the model curve itself due to parameter
         uncertainties.
         """
+        require_x64()
         if not hasattr(self, "model"):
             raise AttributeError("Cannot compute confidence band: model not available")
         if not hasattr(self, "pcov") or self.pcov is None:
@@ -1230,6 +1281,7 @@ class CurveFitResult(OptimizeResult):
         >>> result.plot()
         >>> plt.show()
         """
+        require_x64()
         try:
             import matplotlib.pyplot as plt
         except ImportError:

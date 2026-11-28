@@ -38,9 +38,15 @@ from typing import Any, Protocol, runtime_checkable
 import numpy as np
 
 from nlsq.callbacks import StopOptimization
+from nlsq.config import require_x64
 from nlsq.core.minpack import fit
-from nlsq.gui_qt.session_state import VALID_WORKFLOWS, n_points
+from nlsq.gui_qt.session_state import (
+    MULTISTART_WORKFLOWS,
+    VALID_WORKFLOWS,
+    n_points,
+)
 from nlsq.result import CurveFitResult, OptimizeWarning
+from nlsq.result.curve_fit_result import call_model
 
 logger = logging.getLogger(__name__)
 
@@ -443,7 +449,7 @@ def _resolve_workflow(
         raise ValueError(
             f"Unknown workflow {workflow!r}; expected one of {sorted(VALID_WORKFLOWS)}"
         )
-    if workflow in ("auto_global", "hpc") and not (
+    if workflow in MULTISTART_WORKFLOWS and not (
         bounds is not None
         and np.all(np.isfinite(bounds[0]))
         and np.all(np.isfinite(bounds[1]))
@@ -492,7 +498,7 @@ def _global_search_kwargs(
 ) -> dict[str, Any]:
     """Multi-start and checkpoint kwargs for the workflows that support them."""
     # hpc delegates to auto_global, so it takes the same multi-start controls
-    if workflow in ("auto_global", "hpc") and config.n_starts > 0:
+    if workflow in MULTISTART_WORKFLOWS and config.n_starts > 0:
         kwargs: dict[str, Any] = {
             "n_starts": config.n_starts,
             "sampler": config.sampler,
@@ -603,7 +609,11 @@ def execute_fit(
     notes: list[str] = []
     can_multistart = p0 is not None and config.n_starts > 0
     workflow = _resolve_workflow(config.workflow, bounds, notes, can_multistart)
-    if can_multistart and config.workflow == "auto_global" and workflow == "auto":
+    if (
+        can_multistart
+        and config.workflow in MULTISTART_WORKFLOWS
+        and workflow == "auto"
+    ):
         fit_kwargs.update(
             multistart=True,
             n_starts=config.n_starts,
@@ -841,6 +851,37 @@ def parameter_confidence_intervals(result: Any, n_data: int) -> np.ndarray | Non
     return np.column_stack([popt - half, popt + half])
 
 
+def evaluate_model(model: Any, x: Any, popt: Any, n: int) -> np.ndarray:
+    """Model values at ``x``, one per observation.
+
+    A scalar or length-1 output (a constant model) is repeated, as the
+    optimizer's ``f(x) - y`` broadcasting does.
+
+    Parameters
+    ----------
+    model : callable
+        Model function ``f(x, *params)``.
+    x : array_like
+        Independent variable passed to ``model``.
+    popt : array_like
+        Fitted parameters.
+    n : int
+        Number of observations in ``x``.
+
+    Returns
+    -------
+    numpy.ndarray
+        Array of shape ``(n,)``.
+
+    Raises
+    ------
+    ValueError
+        If the model output cannot be broadcast to ``(n,)``.
+    """
+    require_x64()
+    return np.array(np.broadcast_to(np.asarray(call_model(model, x, popt)), (n,)))
+
+
 def confidence_band(result: Any, x: np.ndarray) -> tuple[np.ndarray, np.ndarray] | None:
     """95% confidence band of the fitted curve at ``x`` from the result.
 
@@ -857,9 +898,11 @@ def confidence_band(result: Any, x: np.ndarray) -> tuple[np.ndarray, np.ndarray]
     Returns
     -------
     tuple of numpy.ndarray or None
-        ``(lower, upper)`` float arrays, or None when the result has no
-        ``confidence_band`` method or ``pcov``, or the call fails.
+        ``(lower, upper)`` float arrays with one value per point of ``x``, or
+        None when the result has no ``confidence_band`` method or ``pcov``, or
+        the call fails.
     """
+    require_x64()
     method = getattr(result, "confidence_band", None)
     if not callable(method) or getattr(result, "pcov", None) is None:
         return None
@@ -867,10 +910,14 @@ def confidence_band(result: Any, x: np.ndarray) -> tuple[np.ndarray, np.ndarray]
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")  # n <= p is flagged by the caller
             lower, upper = method(x)
+        # a length-1 model output gives a length-1 band: repeat it like the curve
+        shape = (n_points(x),)
+        lower = np.broadcast_to(np.asarray(lower, dtype=float), shape)
+        upper = np.broadcast_to(np.asarray(upper, dtype=float), shape)
     except Exception:
         logger.warning("Confidence band unavailable", exc_info=True)
         return None
-    return np.asarray(lower, dtype=float), np.asarray(upper, dtype=float)
+    return np.array(lower), np.array(upper)
 
 
 def extract_parameter_uncertainties(result: CurveFitResult) -> list[float]:

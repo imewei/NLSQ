@@ -13,6 +13,36 @@ programmatic Python configuration objects. There is no auto-discovered
    ``paths`` / ``data`` / ``model`` / ``fitting`` / ``hybrid_streaming``
    workflow schema used by the CLI runner.
 
+Precision
+---------
+
+NLSQ computes in float64. If a callback, chunk factory, data iterator or
+diagnostic plugin turns 64-bit precision off, it is switched back on, with a
+warning, when that code returns, and without replacing the exception when it
+raises. The same holds when a large fit reads a block of a lazy data source
+or of a chunk factory. The fit entry points (``curve_fit``,
+``curve_fit_large``, ``fit``, ``LeastSquares.least_squares`` and the
+optimizer classes' ``fit`` methods) read each argument that has an
+``__array__`` method once, one at a time, and switch the setting back on
+after each read. Not covered: reading an attribute of a data object, such as
+``shape`` or its length; JAX pytrees and values that convert only to object
+arrays, which are passed on as they are; scalar options given as array
+objects; arrays given to result methods or diagnostic helpers; and the
+lower-level solver classes (such as ``TrustRegionReflective``), which switch
+the setting back on but do not read their inputs one at a time. A model must
+not change the setting inside its own body: the fit then fails, or, in the
+hybrid solver, computes partly in float32 and warns. The setting is switched
+back on either way. Another thread changing the setting during a fit is not
+detected. Model, Jacobian and loss outputs are widened to float64 before
+use, but widening cannot restore digits that were already rounded away:
+write models that compute in float64, since one that casts to ``float32``
+can give slightly different parameters. The extra ``args`` and ``kwargs`` of
+``LeastSquares.least_squares`` are passed on unchanged, and only when
+``xdata`` and ``ydata`` are not both given; with data they are ignored with
+an ``OptimizeWarning``. ``curve_fit``, ``CMAESOptimizer.fit`` and the
+hybrid streaming workflow reject ``args``. Complex outputs are refused:
+stack the real and imaginary parts instead.
+
 Environment Variables
 ----------------------
 
@@ -27,8 +57,10 @@ Environment Variables
      - Force the JAX CPU backend
      - unset
    * - ``NLSQ_DISABLE_X64``
-     - Skip enabling 64-bit precision in JAX
-     - unset (x64 enabled)
+     - Ignored, with a warning. 64-bit precision is mandatory: ``enable_x64(False)``
+       raises, and the computing entry points switch ``jax_enable_x64`` back on
+       if other code turned it off
+     - ignored (x64 always on)
    * - ``NLSQ_DISABLE_PERSISTENT_CACHE``
      - Disable the JAX compilation cache
      - unset (cache enabled)

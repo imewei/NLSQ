@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 
 from nlsq.gui_qt.adapters.fit_adapter import (
     confidence_band,
+    evaluate_model,
     parameter_confidence_intervals,
 )
 from nlsq.gui_qt.plots import decimation_note
@@ -319,7 +320,7 @@ class ResultsPage(QWidget):
         if model is None:
             return None
         try:
-            return np.asarray(model(xdata, *popt))
+            return evaluate_model(model, xdata, popt, n_points(xdata))
         except Exception:
             logger.warning("Post-fit model evaluation failed", exc_info=True)
             return None
@@ -585,13 +586,10 @@ class ResultsPage(QWidget):
         list[str]
             List of parameter names
         """
-        from nlsq.gui_qt.adapters.model_adapter import get_model_info
+        from nlsq.gui_qt.adapters.model_adapter import fitted_param_names
 
-        state = self._app_state.state
-        if state.model_func is not None:
-            info = get_model_info(state.model_func)
-            return info.get("param_names", [])
-        return []
+        model = self._app_state.state.model_func
+        return fitted_param_names(model, self._last_result)
 
     def _update_statistics(
         self,
@@ -628,6 +626,7 @@ class ResultsPage(QWidget):
             return
 
         # Compute residuals
+        ydata = np.asarray(ydata, dtype=float)  # float32 sums overflow
         residuals = ydata - y_fit
 
         # R² (coefficient of determination)
@@ -730,7 +729,7 @@ class ResultsPage(QWidget):
         x_dense = _dense_grid(xdata)
         order = None  # set when the curve is drawn at the observed points
         try:
-            y_dense = state.model_func(x_dense, *popt)
+            y_dense = evaluate_model(state.model_func, x_dense, popt, len(x_dense))
         except Exception:
             # e.g. a model tied to the data length: draw the curve through the
             # data points instead of discarding the whole results page
@@ -739,6 +738,7 @@ class ResultsPage(QWidget):
             x_dense, y_dense = xdata[order], y_fit[order]
 
         # Compute residuals
+        ydata = np.asarray(ydata, dtype=float)  # float32 sums overflow
         residuals = ydata - y_fit
 
         # Confidence band from the result (the library's domain-aware delta

@@ -361,7 +361,9 @@ See the ``MultiStartOrchestrator`` API for details.
    A multi-start result is the winning start's own fit result, so ``nfev`` and
    ``njev`` count the evaluations of that start only, not the total across all
    starts. Warnings raised by losing starts (for example a rank-deficient
-   Jacobian) are discarded; only the winning start's warnings are replayed.
+   Jacobian) are discarded. From the winning start NLSQ repeats the
+   non-convergence warning and the warnings for a rank-deficient or
+   unestimated covariance, and replays its log records.
 
 API Reference
 -------------

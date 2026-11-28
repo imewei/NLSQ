@@ -27,6 +27,7 @@ import tempfile
 import uuid
 from dataclasses import fields
 from datetime import datetime
+from numbers import Real
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -77,11 +78,16 @@ def _valid_settings(settings: Any) -> dict[str, Any]:
     """Copy known JSON configuration values, excluding runtime objects."""
     if not isinstance(settings, dict):
         return {}
-    result = {
-        name: value
-        for name, value in settings.items()
-        if name in _SETTING_TYPES and type(value) in _SETTING_TYPES[name]
-    }
+    result: dict[str, Any] = {}
+    for name, value in settings.items():
+        types = _SETTING_TYPES.get(name, ())
+        if types == (float,):
+            # ints and NumPy scalars are valid floats; bool is not a number here
+            if isinstance(value, Real) and not isinstance(value, bool):
+                with contextlib.suppress(OverflowError):  # int too large for float64
+                    result[name] = float(value)
+        elif type(value) in types:
+            result[name] = value
     transforms = settings.get("transforms")
     if isinstance(transforms, dict) and all(
         isinstance(k, str) and isinstance(v, str) for k, v in transforms.items()
@@ -630,7 +636,7 @@ class AutosaveManager(QObject):
             of the default finite-values check.
         """
         arr = np.array(raw, dtype=np.float64)
-        if not 1 <= arr.ndim <= max_ndim:
+        if arr.size == 0 or not 1 <= arr.ndim <= max_ndim:
             return None
         valid = np.all(arr > 0) if positive else np.all(np.isfinite(arr))
         return arr if valid else None

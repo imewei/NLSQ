@@ -231,8 +231,9 @@ class ParamConfigWidget(QWidget):
         if bounds is not None:
             lower, upper = bounds
             n_params = self._table.rowCount()
-            lower = lower * n_params if len(lower) == 1 else lower
-            upper = upper * n_params if len(upper) == 1 else upper
+            # list(): ``ndarray * n`` multiplies the value instead of repeating it
+            lower = list(lower) * n_params if len(lower) == 1 else lower
+            upper = list(upper) * n_params if len(upper) == 1 else upper
             for row in range(min(len(lower), len(upper), n_params)):
                 lower_spin = self._table.cellWidget(row, 2)
                 if isinstance(lower_spin, _FloatEdit):

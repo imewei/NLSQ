@@ -12,6 +12,8 @@ from typing import TYPE_CHECKING, Any
 
 import jax.numpy as jnp
 
+from nlsq.config import require_x64
+from nlsq.streaming.phases.gauss_newton import reject_complex
 from nlsq.utils.logging import get_logger
 
 if TYPE_CHECKING:
@@ -121,18 +123,13 @@ class PhaseOrchestrator:
         normalized_bounds : tuple of array_like or None
             Parameter bounds in normalized space.
         """
+        require_x64()
         from nlsq.streaming.phases.gauss_newton import GaussNewtonPhase
         from nlsq.streaming.phases.warmup import WarmupPhase
 
         self.warmup_phase = WarmupPhase(
             self.config, normalized_model, normalized_bounds
         )
-        if self.config.enable_residual_weighting and (
-            self.config.residual_weights is not None
-        ):
-            self.warmup_phase.set_residual_weights(
-                jnp.asarray(self.config.residual_weights, dtype=jnp.float64)
-            )
         self.gn_phase = GaussNewtonPhase(
             self.config,
             normalized_model,
@@ -185,11 +182,15 @@ class PhaseOrchestrator:
         if verbose >= 1:
             _logger.info("Phase 0: Setup and validation")
 
+        require_x64()
         x_data, y_data = data_source
+        reject_complex(xdata=x_data, ydata=y_data, p0=initial_params)
         x_data = jnp.asarray(x_data, dtype=jnp.float64)
         y_data = jnp.asarray(y_data, dtype=jnp.float64)
 
-        current_params = initial_params
+        # a list start must work too; the tracker may hand it back
+        current_params = jnp.asarray(initial_params, dtype=jnp.float64)
+        self._best_tracker["best_params_global"] = current_params
 
         # =====================================================
         # PHASE 1: L-BFGS Warmup
@@ -285,6 +286,15 @@ class PhaseOrchestrator:
         final_normalized_params = self._best_tracker["best_params_global"]
         if final_normalized_params is None:
             final_normalized_params = current_params
+
+        # The global best may be a point other than Gauss-Newton's (e.g. from
+        # warmup): the statistics must describe the returned parameters.
+        if self.gn_phase is not None and not jnp.array_equal(
+            final_normalized_params, current_params
+        ):
+            JTJ_final, _, residual_sum_sq = self.gn_phase._accumulate_pass(
+                final_normalized_params, x_data, y_data
+            )
 
         # Denormalize parameters if normalizer available
         if normalizer is not None and hasattr(normalizer, "denormalize"):

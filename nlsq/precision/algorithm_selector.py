@@ -8,7 +8,7 @@ from collections.abc import Callable
 
 import numpy as np
 
-from nlsq.config import JAXConfig
+from nlsq.config import JAXConfig, require_x64
 
 _jax_config = JAXConfig()
 
@@ -113,8 +113,11 @@ class AlgorithmSelector:
             "overdetermination_ratio": n_points / n_params if n_params > 0 else np.inf,
         }
 
-        # Data characteristics
-        analysis.update(self._analyze_data(xdata, ydata))
+        # Data characteristics, from finite rows only: one NaN poisons every statistic
+        from nlsq.core.problem import finite_rows
+
+        x_fin, y_fin = finite_rows(xdata, ydata)
+        analysis.update(self._analyze_data(x_fin, y_fin))
 
         # Problem size classification
         if n_points <= 100:
@@ -127,7 +130,7 @@ class AlgorithmSelector:
             analysis["size_class"] = "very_large"
 
         # Conditioning estimate
-        analysis["condition_estimate"] = self._estimate_conditioning(xdata, n_params)
+        analysis["condition_estimate"] = self._estimate_conditioning(x_fin, n_params)
 
         # Memory requirements
         if memory_limit_gb is not None:
@@ -660,6 +663,7 @@ def auto_select_algorithm(
     recommendations : dict
         Algorithm recommendations
     """
+    require_x64()
     analysis = _algorithm_selector.analyze_problem(
         f,
         xdata,

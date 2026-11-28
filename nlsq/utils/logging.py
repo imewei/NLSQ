@@ -853,6 +853,13 @@ class NLSQLogger:
         ----------
         output_dir : str, optional
             Directory to save data. Uses NLSQ_SAVE_ITERATIONS env var if not provided.
+
+        Notes
+        -----
+        The ``.npz`` file has one entry per metric. A metric whose array shape
+        changes between iterations is stored as ``<metric>_<row>`` entries. An
+        entry name that is already in use, or that ``np.savez`` reserves
+        (``file``, ``allow_pickle``), gets trailing underscores until unique.
         """
         if not self.optimization_history:
             return
@@ -876,8 +883,23 @@ class NLSQLogger:
         # Union of keys (insertion order): iteration 0 has no step size, so the
         # first entry alone would drop that column for the whole fit.
         columns = dict.fromkeys(k for entry in self.optimization_history for k in entry)
+        # "file" and "allow_pickle" are np.savez's own parameters, not entry names.
+        savez_params = ("file", "allow_pickle")
+        # All real column names are taken up front: a generated name never reuses one.
+        taken = {*columns, *savez_params}
+
+        def unused(name: str) -> str:
+            while name in taken:
+                name += "_"
+            taken.add(name)
+            return name
+
         for key in columns:
-            raw = [entry.get(key, _MISSING) for entry in self.optimization_history]
+            name = unused(key) if key in savez_params else key
+            raw = [  # an explicit None is a missing value, not an object column
+                _MISSING if entry.get(key) is None else entry[key]
+                for entry in self.optimization_history
+            ]
             values: list[Any] = []
             labels = False  # a column holding a non-numeric string is kept as text
             for item in raw:
@@ -890,9 +912,25 @@ class NLSQLogger:
                 values.append(val)
             if labels:
                 # Original strings (no float round trip); only missing rows are "".
-                data[key] = np.array(["" if v is _MISSING else str(v) for v in raw])
-            else:
-                data[key] = np.array(values)
+                data[name] = np.array(["" if v is _MISSING else str(v) for v in raw])
+                continue
+            shapes = {
+                np.shape(v)
+                for v, r in zip(values, raw, strict=True)
+                if r is not _MISSING
+            }
+            if len(shapes) <= 1:
+                shape = shapes.pop() if shapes else ()
+                data[name] = np.array(
+                    [
+                        np.full(shape, np.nan) if r is _MISSING else v
+                        for v, r in zip(values, raw, strict=True)
+                    ]
+                )
+            else:  # array shape changes between iterations: one entry per row
+                for i, (v, r) in enumerate(zip(values, raw, strict=True)):
+                    if r is not _MISSING:
+                        data[unused(f"{key}_{i}")] = np.asarray(v)
 
         np.savez(str(filename), **data)  # type: ignore[arg-type]
         self.info(f"Saved optimization history to {filename}")
@@ -931,6 +969,8 @@ def get_logger(name: str, level: int | LogLevel | None = None) -> NLSQLogger:
     >>> logger = get_logger("my_module")
     >>> logger.info("Processing started", n_items=100)
     """
+    if not name.startswith("nlsq."):  # the name NLSQLogger will use
+        name = f"nlsq.{name}"
     logger = _loggers.get(name)  # Fast path (no lock); single lookup survives clear()
     if logger is not None:
         return logger

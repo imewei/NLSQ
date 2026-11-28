@@ -55,6 +55,11 @@ from typing import Any, ClassVar, Protocol, runtime_checkable
 
 import numpy as np
 
+from nlsq.config import (
+    require_x64,
+    to_float64,
+    x64_restored,
+)
 from nlsq.diagnostics.types import (
     IssueCategory,
     IssueSeverity,
@@ -396,6 +401,10 @@ def run_plugins(
     ...     else:
     ...         print(f"{name}: FAILED - {result.error_message}")
     """
+    require_x64()
+    jacobian = to_float64(jacobian)
+    parameters = to_float64(parameters)
+    residuals = to_float64(residuals)
     results: dict[str, PluginResult] = {}
 
     # Plugins get read-only views: an in-place edit raises (and is isolated below)
@@ -419,12 +428,13 @@ def run_plugins(
         start_time = time.perf_counter()
 
         try:
-            result = plugin.analyze(
-                jacobian=jacobian,
-                parameters=parameters,
-                residuals=residuals,
-                **context,
-            )
+            with x64_restored():  # user code
+                result = plugin.analyze(
+                    jacobian=jacobian,
+                    parameters=parameters,
+                    residuals=residuals,
+                    **context,
+                )
 
             elapsed_ms = (time.perf_counter() - start_time) * 1000
 
@@ -460,13 +470,14 @@ def run_plugins(
             # issue: drop (and warn about) malformed ones instead of letting
             # one bad plugin crash the whole health report.
             if not isinstance(result.issues, (list, tuple)):
-                warnings.warn(
-                    f"Diagnostic plugin '{plugin_name}' returned issues of type "
-                    f"{type(result.issues).__name__}, expected a list or tuple; "
-                    "marking the plugin unavailable",
-                    UserWarning,
-                    stacklevel=2,
-                )
+                with contextlib.suppress(Warning):  # warnings-as-errors
+                    warnings.warn(
+                        f"Diagnostic plugin '{plugin_name}' returned issues of "
+                        f"type {type(result.issues).__name__}, expected a list "
+                        "or tuple; marking the plugin unavailable",
+                        UserWarning,
+                        stacklevel=2,
+                    )
                 results[plugin_name] = PluginResult(
                     plugin_name=plugin_name,
                     available=False,
@@ -485,12 +496,15 @@ def run_plugins(
                 if normalized is not None:
                     issues.append(normalized)
                 else:
-                    warnings.warn(
-                        f"Diagnostic plugin '{plugin_name}' returned an invalid "
-                        f"issue {issue!r}; ignoring it",
-                        UserWarning,
-                        stacklevel=2,
-                    )
+                    # Under warnings-as-errors the warning must not discard
+                    # the plugin's valid issues.
+                    with contextlib.suppress(Warning):
+                        warnings.warn(
+                            f"Diagnostic plugin '{plugin_name}' returned an "
+                            f"invalid issue {issue!r}; ignoring it",
+                            UserWarning,
+                            stacklevel=2,
+                        )
             available = bool(result.available)  # array-valued -> ValueError, isolated
             results[plugin_name] = PluginResult(
                 plugin_name=plugin_name,

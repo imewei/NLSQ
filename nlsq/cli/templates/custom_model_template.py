@@ -75,6 +75,8 @@ Common Pitfalls
 3. Creating side effects (printing, file I/O) in model functions
 4. Using mutable default arguments
 5. Forgetting that division by zero returns inf, not error
+6. Using typing.Literal: model validation rejects it, even with
+   ``trusted: true``. Annotate with a plain type such as str or int
 """
 
 # =============================================================================
@@ -145,14 +147,15 @@ def damped_oscillator(
 # =============================================================================
 # PARAMETER ESTIMATION (OPTIONAL)
 # =============================================================================
-# This function estimates initial parameters from data when auto_p0=true.
+# This function estimates initial parameters from data when the workflow omits
+# fitting.p0 or sets fitting.p0: auto.
 # Uses NumPy for compatibility with input data formats.
 
 
 def estimate_p0(xdata: np.ndarray, ydata: np.ndarray) -> list[float]:
     """Estimate initial parameters for the damped oscillator model.
 
-    This function is called once at initialization when auto_p0=true.
+    This function is called once, when fitting.p0 is omitted or set to "auto".
     Uses NumPy for compatibility with input data formats.
 
     Strategy:

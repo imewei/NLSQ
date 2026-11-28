@@ -28,14 +28,48 @@ _SECTION_KEYS = (
 )
 
 
+def _subsection(parent: dict[str, Any], key: str, where: str) -> dict[str, Any]:
+    """Return the mapping under ``parent[key]`` without its null entries.
+
+    Parameters
+    ----------
+    parent : dict[str, Any]
+        Section holding the subsection.
+    key : str
+        Subsection name.
+    where : str
+        Dotted name of ``parent``, used in the error message.
+
+    Returns
+    -------
+    dict[str, Any]
+        The subsection; empty if it is absent or null. A null entry counts as
+        absent (a heading or value left blank in the YAML).
+
+    Raises
+    ------
+    ValueError
+        If the subsection is neither null nor a mapping.
+    """
+    value = parent.get(key)
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise ValueError(
+            f"{where}.{key} must be a mapping, got {type(value).__name__}".lstrip(".")
+        )
+    return {k: v for k, v in value.items() if v is not None}
+
+
 def _parse_model_section(config: dict[str, Any], state: SessionState) -> None:
     """Parse model section of YAML config into state."""
     if "model" not in config:
         return
 
     model = config["model"]
-    state.model_type = model.get("type", state.model_type)
-    state.model_name = model.get("name", state.model_name)
+    # "or": a key left blank in the YAML keeps the default
+    state.model_type = model.get("type") or state.model_type
+    state.model_name = model.get("name") or state.model_name
     state.auto_p0 = model.get("auto_p0", state.auto_p0)
     state.auto_bounds = model.get("auto_bounds", state.auto_bounds)
     for flag in ("auto_p0", "auto_bounds"):
@@ -47,14 +81,12 @@ def _parse_model_section(config: dict[str, Any], state: SessionState) -> None:
     state.custom_file_path = model.get("path", state.custom_file_path)
     state.custom_function_name = model.get("function", state.custom_function_name)
 
-    if "polynomial" in model:
-        state.polynomial_degree = model["polynomial"].get(
-            "degree",
-            state.polynomial_degree,
-        )
+    state.polynomial_degree = _subsection(model, "polynomial", "model").get(
+        "degree", state.polynomial_degree
+    )
 
-    if "custom" in model:
-        custom = model["custom"]
+    # an empty section must not clear the flat ``model.path`` / ``model.function``
+    if custom := _subsection(model, "custom", "model"):
         state.custom_file_path = custom.get("file") or None  # "" means unset
         state.custom_function_name = custom.get("function", "")
         state.custom_code = custom.get("code") or state.custom_code
@@ -78,7 +110,7 @@ def _parse_model_section(config: dict[str, Any], state: SessionState) -> None:
         state.model_config = {"name": state.model_name}
 
     if "parameters" in model:
-        _parse_model_parameters(model["parameters"], state)
+        _parse_model_parameters(model["parameters"] or [], state)
 
 
 def _parse_model_parameters(
@@ -190,14 +222,14 @@ def _parse_fitting_section(config: dict[str, Any], state: SessionState) -> None:
         return
 
     fitting = config["fitting"]
-    state.method = fitting.get("method", state.method)
-    state.workflow = fitting.get("workflow", state.workflow)
+    state.method = fitting.get("method") or state.method
+    state.workflow = fitting.get("workflow") or state.workflow
     if state.workflow not in VALID_WORKFLOWS:
         raise ValueError(
             f"Unknown fitting.workflow {state.workflow!r}; "
             f"expected one of {sorted(VALID_WORKFLOWS)}"
         )
-    state.loss = fitting.get("loss", state.loss)
+    state.loss = fitting.get("loss") or state.loss
     for name in ("gtol", "ftol", "xtol"):
         setattr(state, name, float(_term(fitting, name, getattr(state, name))))
     state.max_function_evals = _nfev(
@@ -226,7 +258,7 @@ def _parse_fitting_section(config: dict[str, Any], state: SessionState) -> None:
         state.bounds = (np.atleast_1d(lower).tolist(), np.atleast_1d(upper).tolist())
 
     if "global_optimization" in fitting:
-        go = fitting["global_optimization"]
+        go = _subsection(fitting, "global_optimization", "fitting")
         state.n_starts = go.get("n_starts", state.n_starts)
         state.sampler = go.get("sampler", state.sampler)
         state.center_on_p0 = go.get("center_on_p0", state.center_on_p0)
@@ -235,12 +267,12 @@ def _parse_fitting_section(config: dict[str, Any], state: SessionState) -> None:
     _parse_flat_flags(fitting, state)
 
     if "objective" in fitting:
-        obj = fitting["objective"] or {}
+        obj = _subsection(fitting, "objective", "fitting")
         state.loss = obj.get("robust_loss", state.loss)
         _set_abs_sigma(obj, state, "fitting.objective")
 
     if "termination" in fitting:
-        term = fitting["termination"] or {}
+        term = _subsection(fitting, "termination", "fitting")
 
         # Coerce like the flat gtol/ftol/xtol branch: YAML reads `1e-10` as str.
         state.gtol = float(_term(term, "gtol", state.gtol))
@@ -256,7 +288,7 @@ def _parse_fitting_section(config: dict[str, Any], state: SessionState) -> None:
         )
 
     if "multistart" in fitting:
-        ms = fitting["multistart"]
+        ms = _subsection(fitting, "multistart", "fitting")
         if ms.get("enabled", False):
             state.workflow = "auto_global"
         state.n_starts = ms.get("num_starts", state.n_starts)
@@ -285,31 +317,34 @@ def _parse_hybrid_streaming_section(
     state.checkpoint_dir = hs.get("checkpoint_dir", state.checkpoint_dir)
 
     if "defense_layers" in hs:
-        _parse_defense_layers(hs["defense_layers"], state)
+        _parse_defense_layers(
+            _subsection(hs, "defense_layers", "hybrid_streaming"), state
+        )
 
 
 def _parse_defense_layers(dl: dict[str, Any], state: SessionState) -> None:
     """Parse defense layer settings from YAML config."""
     state.defense_preset = dl.get("preset", state.defense_preset)
+    where = "hybrid_streaming.defense_layers"
 
     if "layer1_warm_start" in dl:
-        l1 = dl["layer1_warm_start"]
+        l1 = _subsection(dl, "layer1_warm_start", where)
         state.layer1_enabled = l1.get("enabled", state.layer1_enabled)
         state.layer1_threshold = l1.get("threshold", state.layer1_threshold)
 
     if "layer2_adaptive_lr" in dl:
-        state.layer2_enabled = dl["layer2_adaptive_lr"].get(
+        state.layer2_enabled = _subsection(dl, "layer2_adaptive_lr", where).get(
             "enabled",
             state.layer2_enabled,
         )
 
     if "layer3_cost_guard" in dl:
-        l3 = dl["layer3_cost_guard"]
+        l3 = _subsection(dl, "layer3_cost_guard", where)
         state.layer3_enabled = l3.get("enabled", state.layer3_enabled)
         state.layer3_tolerance = l3.get("tolerance", state.layer3_tolerance)
 
     if "layer4_step_clipping" in dl:
-        l4 = dl["layer4_step_clipping"]
+        l4 = _subsection(dl, "layer4_step_clipping", where)
         state.layer4_enabled = l4.get("enabled", state.layer4_enabled)
         state.layer4_max_step = l4.get("max_step_size", state.layer4_max_step)
 
@@ -336,7 +371,7 @@ def _parse_global_optimization_section(
     if "global_optimization" not in config:
         return
 
-    go = config["global_optimization"]
+    go = _subsection(config, "global_optimization", "")
     if "n_starts" in go and go["n_starts"] > 0:
         state.workflow = "auto_global"
         state.n_starts = go["n_starts"]
@@ -552,8 +587,9 @@ def merge_configs(
 ) -> SessionState:
     """Merge two SessionState instances.
 
-    Values from overlay override values in base, but only for specified fields
-    or all fields if fields is None.
+    Fields named in ``fields`` are copied from overlay as they are. With
+    ``fields=None``, only overlay values that differ from the ``SessionState``
+    default are copied.
 
     Parameters
     ----------
@@ -562,7 +598,8 @@ def merge_configs(
     overlay : SessionState
         The overlay session state with values to merge in.
     fields : list[str] or None, optional
-        List of field names to merge. If None, all fields are merged.
+        Field names to copy from overlay, default values included. If None,
+        every field whose overlay value is not the default is merged.
 
     Returns
     -------
@@ -570,6 +607,7 @@ def merge_configs(
         A new SessionState with merged values.
     """
     result = base.copy()
+    only_changed = fields is None
 
     if fields is None:
         # Get all dataclass fields
@@ -580,6 +618,9 @@ def merge_configs(
     for field_name in fields:
         if hasattr(overlay, field_name):
             overlay_value = getattr(overlay, field_name)
+            if not only_changed:
+                setattr(result, field_name, overlay_value)
+                continue
             # Only override if overlay value is not the default
             default_state = SessionState()
             default_value = getattr(default_state, field_name)

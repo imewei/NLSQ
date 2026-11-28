@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from numpy.typing import NDArray
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (
     QComboBox,
@@ -94,6 +94,10 @@ class DataLoadingPage(QWidget):
         self._column_names: list[str] = []
         # z / sigma positions of the last npz/hdf5 load (None for tables)
         self._key_columns: dict[str, int | None] | None = None
+        # 2-D x taken from AppState (recovery); its first columns are the table's
+        self._restored_x: NDArray[np.float64] | None = None
+        # Source file of the staged data (None for clipboard data)
+        self._file_name: str | None = None
 
         self._setup_ui()
         self._connect_signals()
@@ -320,8 +324,10 @@ class DataLoadingPage(QWidget):
         file_path : Path
             Path to the file to load
         key_config : dict[str, Any] | None
-            Optional YAML ``npz`` / ``hdf5`` sections (array keys
-            and dataset paths) forwarded to the loader
+            Optional YAML ``format`` (overrides the selector), ``npz`` / ``hdf5``
+            sections (array keys and dataset paths) and ``csv`` / ``ascii`` parsing options with their
+            ``columns``, forwarded to the loader. With options for the file's
+            format, only the selected columns are staged.
 
         Returns
         -------
@@ -340,12 +346,13 @@ class DataLoadingPage(QWidget):
             "columns": {"x": 0, "y": 1},
             **(key_config or {}),
         }
-        # Set only by npz/hdf5 loads: where z / sigma landed in the raw table
+        # Set only by configured loads: where z / sigma landed in the raw table
         key_columns: dict[str, int | None] | None = None
 
         try:
             file_format = DataLoader().detect_format(file_path, config)
-            if file_format in ("ascii", "csv"):
+            # YAML parsing options need the configured parser; sniffing ignores them
+            if file_format in ("ascii", "csv") and not config.get(file_format):
                 # Load the whole numeric table so the ColumnSelector can pick
                 # sigma / z columns (same parsing as the clipboard path).
                 file_text = file_path.read_text(encoding="utf-8-sig")
@@ -354,13 +361,14 @@ class DataLoadingPage(QWidget):
                     raise ValueError("No valid numeric data found.")
                 self._set_table(rows, header, file_text)
             else:
-                # npz / hdf5: keys, not columns, define the arrays
+                # npz / hdf5 keys, or configured csv / ascii columns, pick the arrays
                 xdata, ydata, sigma = load_from_file(str(file_path), config)
                 cols = [xdata.T if xdata.ndim == 2 else xdata, ydata]
                 n_coords = 2 if xdata.ndim == 2 else 1
                 if sigma is not None:
                     cols.append(sigma)
                 self._raw_data = np.column_stack(cols)
+                self._restored_x = None
                 self._column_names = [
                     f"Column {i}" for i in range(self._raw_data.shape[1])
                 ]
@@ -372,7 +380,8 @@ class DataLoadingPage(QWidget):
                 }
 
             # Update UI
-            self._file_path_label.setText(str(file_path))
+            self._file_name = str(file_path)
+            self._file_path_label.setText(self._file_name)
             self._status.clear(self._file_path_label)
             self._column_selector.set_columns(self._column_names)
             self._key_columns = key_columns
@@ -393,7 +402,9 @@ class DataLoadingPage(QWidget):
     def _set_table(
         self, rows: list[list[float]], header: list[str] | None, text: str
     ) -> None:
-        """Store parsed rows; drop trailing all-empty unnamed columns (trailing delimiter).
+        """Store parsed rows and reset the column selector to 1-D mode.
+
+        Trailing all-empty unnamed columns (trailing delimiter) are dropped.
 
         Interior empty columns stay so positional selectors keep their meaning,
         and so does a column whose cells are written out (``nan``): that is data
@@ -423,11 +434,17 @@ class DataLoadingPage(QWidget):
         ):
             keep.pop()
         self._raw_data = raw[:, keep]
+        self._restored_x = None
         self._column_names = (
             [names[i] for i in keep]
             if names
             else [f"Column {i}" for i in range(len(keep))]
         )
+        # A new table starts as 1-D: the previous dataset's 2-D mode would turn
+        # sigma into z, or be invalid on two columns. Blocked because the combos
+        # still hold the old columns; set_columns() follows and emits.
+        with QSignalBlocker(self._column_selector):
+            self._column_selector.set_mode("1d")
 
     def _on_parse_clipboard(self) -> None:
         """Handle parse clipboard button click."""
@@ -450,6 +467,7 @@ class DataLoadingPage(QWidget):
             self._set_table(rows, header, raw_text)
 
             # Update UI
+            self._file_name = None
             self._file_path_label.setText("(Clipboard data)")
             self._status.paint(self._file_path_label, "ok")
             self._column_selector.set_columns(self._column_names)
@@ -501,6 +519,20 @@ class DataLoadingPage(QWidget):
                 # 1D mode
                 self._xdata = self._raw_data[:, x_idx] if x_idx is not None else None
                 self._ydata = self._raw_data[:, y_idx] if y_idx is not None else None
+                kept = self._restored_x
+                # The selector cannot name 3+ (or (1, n)) predictors one by one:
+                # X left on its first column means the whole restored matrix.
+                if kept is not None and len(kept) != 2 and x_idx == 0:
+                    clash = {y_idx, sigma_idx} & set(range(1, len(kept)))
+                    if clash:
+                        self._validation_label.setText(
+                            f"Invalid: column {self._column_names[min(clash)]} is "
+                            "one of the predictors kept in X"
+                        )
+                        self._status.paint(self._validation_label, "bad")
+                        self._apply_btn.setEnabled(False)
+                        return
+                    self._xdata = kept
 
             self._sigma = (
                 self._raw_data[:, sigma_idx] if sigma_idx is not None else None
@@ -571,8 +603,20 @@ class DataLoadingPage(QWidget):
         else:
             self._stats_sigma.setText("Sigma: (not provided)")
 
-        self._validation_label.setText("Data valid")
-        self._status.paint(self._validation_label, "ok")
+        message, status = "Data valid", "ok"
+        if self._restored_x is not None:
+            total = len(self._restored_x)
+            staged = len(self._xdata) if self._xdata.ndim == 2 else 1
+            if staged < total:
+                message += (
+                    f" — Apply drops {total - staged} of the session's "
+                    f"{total} predictors"
+                )
+                status = "warn"
+            elif total > 2:
+                message += f" — X keeps all {total} predictors"
+        self._validation_label.setText(message)
+        self._status.paint(self._validation_label, status)
         self._apply_btn.setEnabled(True)
 
     def _update_preview(self) -> None:
@@ -621,7 +665,9 @@ class DataLoadingPage(QWidget):
             return
 
         # Emit signal and update app state
-        self._app_state.set_data(self._xdata, self._ydata, self._sigma)
+        self._app_state.set_data(
+            self._xdata, self._ydata, self._sigma, file_name=self._file_name
+        )
         self.data_loaded.emit(self._xdata, self._ydata, self._sigma)
 
         QMessageBox.information(
@@ -658,15 +704,19 @@ class DataLoadingPage(QWidget):
 
         # 2-D xdata is stored (k, n); the preview table wants one column per x
         x_cols = self._xdata.T if self._xdata.ndim == 2 else self._xdata
-        is_surface = self._xdata.ndim == 2 and self._xdata.shape[0] == 2
-        if self._sigma is not None:
-            self._raw_data = np.column_stack([x_cols, self._ydata, self._sigma])
-            self._column_names = (
-                ["x", "y", "z", "sigma"] if is_surface else ["x", "y", "sigma"]
-            )
+        k = self._xdata.shape[0] if self._xdata.ndim == 2 else 1
+        is_surface = k == 2
+        if is_surface:
+            names = ["x", "y", "z"]
         else:
-            self._raw_data = np.column_stack([x_cols, self._ydata])
-            self._column_names = ["x", "y", "z"] if is_surface else ["x", "y"]
+            names = [*([f"x{i}" for i in range(k)] if k > 2 else ["x"]), "y"]
+        columns = [x_cols, self._ydata]
+        if self._sigma is not None:
+            columns.append(self._sigma)
+            names.append("sigma")
+        self._raw_data = np.column_stack(columns)
+        self._restored_x = self._xdata if self._xdata.ndim == 2 else None
+        self._column_names = names
         if is_surface:
             # columns are [x0, x1, z(, sigma)]: use the selector's 2-D layout so
             # a later combo change keeps the 2-D mapping instead of x0/x1/z -> x/y/sigma
@@ -674,9 +724,16 @@ class DataLoadingPage(QWidget):
         else:
             self._column_selector.set_mode("1d")
 
-        self._file_path_label.setText(state.data_file_name or "(Restored session)")
+        self._file_name = state.data_file_name
+        self._file_path_label.setText(self._file_name or "(Restored session)")
         self._status.paint(self._file_path_label, "ok")
         self._column_selector.set_columns(self._column_names)
+        if k > 2:
+            # the 1-D defaults would show the third coordinate as sigma
+            # state.sigma: set_columns() has already overwritten self._sigma
+            self._column_selector.set_selection(
+                {"x": 0, "y": k, "sigma": None if state.sigma is None else k + 1}
+            )
         # set_columns re-runs the default column selection, which would keep
         # only column 0 of a 2-D x; show exactly what the session holds.
         self._xdata = state.xdata
@@ -726,6 +783,8 @@ class DataLoadingPage(QWidget):
         self._sigma = None
         self._column_names = []
         self._key_columns = None
+        self._restored_x = None
+        self._file_name = None
 
         self._file_path_label.setText("No file selected")
         self._status.clear(self._file_path_label, "color: gray; font-style: italic;")
@@ -751,16 +810,32 @@ class DataLoadingPage(QWidget):
         """
         import yaml
 
+        from nlsq.cli.errors import cfg_get
+
         try:
             with open(config_path) as f:
                 config = yaml.safe_load(f)
 
-            data_config = config.get("data", {})
-            input_file = data_config.get("input_file", data_config.get("file"))
+            # a blank file, or a heading with nothing under it, parses as None
+            data_config = (config or {}).get("data") or {}
+            input_file = data_config.get("input_file") or data_config.get("file")
             if input_file:
                 # validate the whole mapping before anything is staged, so a bad
                 # one leaves the page exactly as it was
                 extra_columns = data_config.get("columns", {})
+                # a `columns:` heading with nothing under it parses as None
+                if extra_columns is None or (
+                    isinstance(extra_columns, str) and not extra_columns.strip()
+                ):
+                    QMessageBox.warning(
+                        self,
+                        "Blank data.columns",
+                        f"data.columns is blank in {config_path.name}, so nothing "
+                        "was loaded.\n\nList the columns under it as a mapping, "
+                        "for example:\n\ncolumns:\n  x: 0\n  y: 1\n\nor delete "
+                        "the 'columns:' line to use the default columns.",
+                    )
+                    return
                 if not isinstance(extra_columns, dict):
                     raise ValueError(
                         f"data.columns must be a mapping, got {extra_columns!r}"
@@ -769,20 +844,24 @@ class DataLoadingPage(QWidget):
                 if not data_file.is_absolute():
                     data_file = config_path.parent / data_file
 
-                # Set format if specified
-                if "format" in data_config:
-                    format_value = data_config["format"]
-                    for i in range(self._format_combo.count()):
-                        if self._format_combo.itemData(i) == format_value:
-                            self._format_combo.setCurrentIndex(i)
-                            break
+                # this workflow's own format, never the selector's leftover value
+                file_format = cfg_get(data_config, "format", "auto")
 
-                # Load the file (npz/hdf5 key sections define sigma / z there)
+                # Load the file (npz/hdf5 key sections define sigma / z there;
+                # csv/ascii options go to the same parser as the CLI)
                 key_config = {
-                    k: data_config[k] for k in ("npz", "hdf5") if k in data_config
+                    k: data_config[k]
+                    for k in ("npz", "hdf5", "csv", "ascii")
+                    if k in data_config
                 }
+                key_config["format"] = file_format
+                if "csv" in key_config or "ascii" in key_config:
+                    key_config["columns"] = extra_columns
                 if not self._load_file(data_file, key_config):
                     return  # keep the error; never re-select the previous dataset
+                self._format_combo.setCurrentIndex(
+                    self._format_combo.findData(file_format)
+                )
 
                 columns = {
                     "x": 0,
@@ -792,7 +871,7 @@ class DataLoadingPage(QWidget):
                     **extra_columns,
                 }
                 if self._key_columns is not None:
-                    columns = self._key_columns  # keys, not columns, pick arrays
+                    columns = self._key_columns  # the loader already picked them
                 try:
                     self._column_selector.set_mode(
                         "2d" if columns["z"] is not None else "1d"

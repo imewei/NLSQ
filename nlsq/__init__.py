@@ -139,6 +139,11 @@ from nlsq.callbacks import (
 
 _dbg("callbacks imported")
 
+from nlsq.config import (
+    read_host,
+    read_host_options,
+    require_x64,
+)
 from nlsq.core import functions
 from nlsq.core.least_squares import LeastSquares
 from nlsq.core.minpack import CurveFit, curve_fit
@@ -442,7 +447,9 @@ def fit(
     p0 : array_like, optional
         Initial parameter guess.
     sigma : array_like, optional
-        Uncertainties in ydata for weighted fitting.
+        Uncertainties in ydata for weighted fitting. Where a route accepts a
+        2-D covariance matrix, only its lower triangle is read (symmetry is not
+        checked).
     absolute_sigma : bool, optional
         Whether sigma represents absolute uncertainties.
     check_finite : bool, optional
@@ -530,6 +537,7 @@ def fit(
     curve_fit_large : Specialized API for large datasets
     MemoryBudgetSelector : Memory-based optimizer selection
     """
+    require_x64()
     if method == "exact_streaming":  # not in MethodLiteral, but reachable untyped
         raise ValueError(
             "method='exact_streaming' is available only through curve_fit_large(); "
@@ -573,8 +581,8 @@ def fit(
         wf_name = workflow.strip().lower() if isinstance(workflow, str) else None
         if wf_name == "auto":
             forwarded = {k: v for k, v in requested.items() if k in multistart_keys}
-        elif wf_name == "auto_global":
-            # auto_global passes multistart=True itself, but not the sampler
+        elif wf_name in ("auto_global", "hpc"):
+            # these pass multistart=True themselves, but not the sampler
             # options, so those are safe to forward.
             forwarded = {k: v for k, v in requested.items() if k in multistart_keys[1:]}
         else:
@@ -620,6 +628,8 @@ def fit(
             xdata = np.asarray(xdata)
         if not hasattr(ydata, "shape"):
             ydata = np.asarray(ydata)
+        if len(xdata.shape) == 0:
+            raise ValueError("xdata must be at least 1-dimensional")
         # scipy convention: 2-D xdata is (k, M), point count is the last axis
         n_points = xdata.shape[-1] if len(xdata.shape) > 1 else len(xdata)
     else:
@@ -969,7 +979,8 @@ def curve_fit_large(
     Pass ``strategy=Chunked()`` to get the chunked fit instead (each chunk is fit
     independently and combined by precision-weighted GLS, an approximation for
     nonlinear models). ``method="hybrid_streaming"`` selects the adaptive
-    hybrid optimizer explicitly.
+    hybrid optimizer explicitly; it too needs a pointwise model (each output
+    depends only on its own row).
 
     The exact default needs 1-D ``xdata`` and a pointwise model (see Notes).
     Input it cannot fit is handled in one of two ways:
@@ -997,7 +1008,9 @@ def curve_fit_large(
     p0 : array_like, optional
         Initial parameter guess.
     sigma : array_like, optional
-        Uncertainties in ydata for weighted fitting.
+        Uncertainties in ydata for weighted fitting. Where a route accepts a
+        2-D covariance matrix, only its lower triangle is read (symmetry is not
+        checked).
     absolute_sigma : bool, optional
         Whether sigma represents absolute uncertainties.
     check_finite : bool, optional
@@ -1025,7 +1038,9 @@ def curve_fit_large(
         handled by an active set, not Coleman-Li TRF: the returned point is a
         KKT point of the box-constrained problem to within the stopping
         tolerances, reached by a different path
-        than ``method='trf'``. ``stability``, ``rescale_data``,
+        than ``method='trf'``. ``p0='auto'`` needs in-memory NumPy or JAX
+        arrays; with a chunk factory or a lazy source pass an explicit ``p0``.
+        ``stability``, ``rescale_data``,
         ``max_jacobian_elements_for_svd``, ``auto_size_detection`` and
         ``size_threshold`` must stay at their defaults (``ValueError``
         otherwise), and the only extra keyword arguments accepted are
@@ -1227,6 +1242,10 @@ def curve_fit_large(
     >>> result = fitter.fit(model_func, xdata, ydata, p0=[1, 2])
     >>> # Chunk failures now appear in myapp's logs
     """
+    require_x64()
+    # x, y and sigma may be lazy sources: the routes read those
+    p0, bounds = map(read_host, (p0, bounds))
+    read_host_options(kwargs)
     # Reject removed sampling parameters
     removed_params = {"enable_sampling", "sampling_threshold", "max_sampled_size"}
     for param in removed_params:

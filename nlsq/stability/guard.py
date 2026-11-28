@@ -81,11 +81,26 @@ import jax
 import jax.numpy as jnp
 from jax import jit, lax
 
+from nlsq.config import require_x64, to_float64
+
 # Module-level cached constants (avoid repeated np.finfo lookups)
 _FLOAT64_INFO = np.finfo(np.float64)
 _EPS = _FLOAT64_INFO.eps
 _MAX_FLOAT = _FLOAT64_INFO.max
 _MIN_FLOAT = _FLOAT64_INFO.tiny
+
+
+def _storage_eps(x) -> float:
+    """Round-off of the precision ``x`` arrived in, never below float64's.
+
+    Arithmetic is float64, but widening float32 input adds no information, so
+    rank, clamp and zero-spread tolerances must be taken from it beforehand.
+    """
+    dtype = getattr(x, "dtype", None)
+    if dtype is None or not jnp.issubdtype(dtype, jnp.inexact):
+        return float(_EPS)
+    return max(float(_EPS), float(jnp.finfo(dtype).eps))
+
 
 __all__ = [
     "NumericalStabilityGuard",
@@ -160,6 +175,10 @@ def solve_with_cholesky_fallback(
     >>> bool(used_cholesky)
     True
     """
+    require_x64()
+    eps_a = _storage_eps(A)
+    A = to_float64(A, integers=True)
+    b = to_float64(b, integers=True)
     # Entries near the dtype's maximum break both A + A.T (overflow) and LAPACK's
     # Cholesky even when the true factor is finite. Under jit XLA also reassociates
     # 0.5*A + 0.5*A.T into 0.5*(A + A.T), so scaling must come BEFORE symmetrizing.
@@ -207,7 +226,7 @@ def solve_with_cholesky_fallback(
         # indefinite nonsingular A is still solved exactly at any scale instead of
         # returning a ~1/eps-sized (or wrong) vector.
         lam_max = jnp.max(jnp.abs(eigvals))
-        eps = jnp.finfo(A.dtype).eps * jnp.where(lam_max > 0, lam_max, 1.0 / s)
+        eps = eps_a * jnp.where(lam_max > 0, lam_max, 1.0 / s)
         # Within n*eps*max (rank-style tolerance, as rounding noise of a
         # rank-deficient Gram matrix exceeds a bare eps) the HEAD clamp
         # max(lambda, eps) applies; only larger |lambda| keep their sign.
@@ -367,7 +386,7 @@ class NumericalStabilityGuard:
         @jit
         def _safe_exp_jit(x):
             """JIT-compiled safe exponential."""
-            # Limits come from the input dtype: exp(100) overflows float32.
+            # Limits follow the dtype computed in (float64 through safe_exp).
             x = jnp.asarray(x, dtype=jnp.result_type(x, float))
             limit = min(
                 float(self.max_exp_arg), float(np.log(jnp.finfo(x.dtype).max)) - 1
@@ -484,6 +503,12 @@ class NumericalStabilityGuard:
         ValueError
             If ``J`` is not 2-D.
         """
+        require_x64()
+        eps = max(self.eps, _storage_eps(J))
+        J = to_float64(J)
+        J = jnp.asarray(J)
+        if not jnp.issubdtype(J.dtype, jnp.inexact):
+            J = J.astype(jnp.result_type(J, float))
         if J.ndim != 2:
             raise ValueError(
                 f"Jacobian must be a 2-D (m, n) array, got shape {tuple(J.shape)}"
@@ -527,11 +552,6 @@ class NumericalStabilityGuard:
         if has_invalid:
             warnings.warn("Jacobian contains NaN or Inf values, replacing with zeros")
             J = jnp.where(jnp.isfinite(J), J, 0.0)
-
-        # float32 Jacobians need float32 epsilon: float64 eps is below float32
-        # resolution, so rank deficiency could never be flagged and adding it
-        # would mix dtypes. float64 Jacobians keep self.eps unchanged.
-        eps = max(self.eps, float(jnp.finfo(J.dtype).eps))
 
         # Check if matrix is all zeros. Exact test: an absolute tolerance
         # (jnp.allclose atol=1e-8) would call any Jacobian with SI-scale
@@ -668,6 +688,8 @@ class NumericalStabilityGuard:
         params_fixed : jnp.ndarray
             Fixed parameter vector
         """
+        require_x64()
+        params = to_float64(params)
         # Check for NaN/Inf
         has_invalid = jnp.any(~jnp.isfinite(params))
         if has_invalid:
@@ -697,6 +719,8 @@ class NumericalStabilityGuard:
         result : jnp.ndarray
             exp(x) with values clipped to prevent overflow
         """
+        require_x64()
+        x = to_float64(x)
         return self._safe_exp_jit(x)
 
     def safe_log(self, x: jnp.ndarray) -> jnp.ndarray:
@@ -712,6 +736,8 @@ class NumericalStabilityGuard:
         result : jnp.ndarray
             log(x) with values clipped to ensure positive domain
         """
+        require_x64()
+        x = to_float64(x)
         return self._safe_log_jit(x)
 
     def safe_divide(
@@ -733,6 +759,9 @@ class NumericalStabilityGuard:
         result : jnp.ndarray
             numerator/denominator with small values in denominator replaced
         """
+        require_x64()
+        numerator = to_float64(numerator)
+        denominator = to_float64(denominator)
         return self._safe_divide_jit(numerator, denominator)
 
     def safe_sqrt(self, x: jnp.ndarray) -> jnp.ndarray:
@@ -748,6 +777,8 @@ class NumericalStabilityGuard:
         result : jnp.ndarray
             sqrt(x) with negative values set to 0
         """
+        require_x64()
+        x = to_float64(x)
         return self._safe_sqrt_jit(x)
 
     def safe_power(self, base: jnp.ndarray, exponent: float) -> jnp.ndarray:
@@ -766,6 +797,9 @@ class NumericalStabilityGuard:
             base^exponent, saturated to the finite float range; NaN for a
             negative base with a non-integer exponent
         """
+        require_x64()
+        base = to_float64(base)
+        exponent = to_float64(exponent)
         # jnp.power gives NaN for a negative base with a non-integer exponent
         # (like numpy). Over/underflow (incl. 0**negative) saturates at +-max_float.
         # float base: integer ** negative int raises TypeError
@@ -788,6 +822,8 @@ class NumericalStabilityGuard:
         gradient_fixed : jnp.ndarray
             Fixed gradient with clipping applied if needed
         """
+        require_x64()
+        gradient = to_float64(gradient)
         max_grad_norm = 1e6
 
         # Use JIT-compiled gradient checking (5-15x faster)
@@ -820,14 +856,23 @@ class NumericalStabilityGuard:
         Returns
         -------
         H_reg : jnp.ndarray
-            Regularized Hessian
+            Regularized Hessian, float64
 
         Notes
         -----
+        An eigenvalue floor below the rounding level of the matrix cannot be
+        represented, so a shifted matrix gets the floor
+        ``max(min_eigenvalue, n * eps * max|eigenvalue|)``, with ``eps`` taken
+        from the precision ``H`` arrived in (see ``_storage_eps``). A matrix whose computed eigenvalues are at
+        least ``min_eigenvalue`` and which Cholesky factors is not shifted.
+
         If the eigendecomposition fails or yields non-finite eigenvalues, a
         warning is issued and ``min_eigenvalue`` is added to the diagonal
         instead; no exception is raised for that case.
         """
+        require_x64()
+        eps_h = _storage_eps(H)
+        H = to_float64(H)
         n = H.shape[0]
 
         # Ensure symmetry
@@ -841,16 +886,25 @@ class NumericalStabilityGuard:
             if not bool(jnp.all(jnp.isfinite(eigenvalues))):
                 raise ValueError("Hessian has non-finite eigenvalues")
 
-            if min_eig < min_eigenvalue:
+            rounding = n * eps_h
+            floor = max(min_eigenvalue, rounding * float(jnp.max(jnp.abs(eigenvalues))))
+            # A matrix above min_eigenvalue that Cholesky factors is left alone.
+            if min_eig < min_eigenvalue or (
+                min_eig < floor
+                and not bool(jnp.all(jnp.isfinite(jnp.linalg.cholesky(H))))
+            ):
                 # Add diagonal to ensure positive definiteness
-                shift = min_eigenvalue - min_eig + self.eps
-                H = H + shift * jnp.eye(n)
+                shift = jnp.asarray(floor - min_eig + self.eps, H.dtype)
+                H = H + shift * jnp.eye(n, dtype=H.dtype)
 
         except Exception as e:
             warnings.warn(
                 f"regularize_hessian: eigendecomposition failed ({e}), applying fallback diagonal shift",
             )
-            H = H + min_eigenvalue * jnp.eye(n)
+            # Half precision always lands here (no eigh) and cannot hold the
+            # shift: widen it.
+            dtype = H.dtype if H.dtype.itemsize >= 4 else jnp.float64
+            H = H + min_eigenvalue * jnp.eye(n, dtype=dtype)
 
         return H
 
@@ -869,6 +923,9 @@ class NumericalStabilityGuard:
         has_outliers : bool
             Whether outliers were detected
         """
+        require_x64()
+        eps_r = _storage_eps(residuals)
+        residuals = to_float64(residuals)
         residuals = jnp.asarray(residuals)
         if not jnp.issubdtype(residuals.dtype, jnp.floating):
             residuals = residuals.astype(jnp.result_type(residuals, float))
@@ -886,7 +943,7 @@ class NumericalStabilityGuard:
 
         deviation = jnp.abs(residuals - median_res)
         # Relative to the residual scale: an absolute floor misreads tiny-unit data.
-        tiny = float(jnp.finfo(residuals.dtype).eps * jnp.max(jnp.abs(residuals)))
+        tiny = eps_r * float(jnp.max(jnp.abs(residuals)))
         if robust_std <= tiny:
             outlier_mask = _zero_mad_outliers(np.asarray(deviation, dtype=float), tiny)
         else:
@@ -915,6 +972,8 @@ class NumericalStabilityGuard:
         norm_value : float
             Norm of x with overflow protection
         """
+        require_x64()
+        x = to_float64(x)
         x = jnp.asarray(x)
         if not jnp.issubdtype(x.dtype, jnp.floating):
             x = x.astype(jnp.result_type(x, float))
@@ -972,6 +1031,8 @@ class NumericalStabilityGuard:
         issues : dict
             Dictionary with keys 'has_nan', 'has_inf', 'has_negative'
         """
+        require_x64()
+        x = to_float64(x)
         return {
             "has_nan": bool(jnp.any(jnp.isnan(x))),
             "has_inf": bool(jnp.any(jnp.isinf(x))),
@@ -1010,6 +1071,8 @@ def estimate_condition_number(xdata: np.ndarray) -> float:
     For 1D data, constructs a Vandermonde-like matrix with [1, x, x^2].
     For multidimensional data, computes the condition number directly.
     """
+    require_x64()
+    xdata = to_float64(xdata)
     xdata = np.asarray(xdata, dtype=np.float64)  # int dtypes overflow in x**2
 
     # Handle 1D data
@@ -1063,6 +1126,8 @@ def detect_parameter_scale_mismatch(
     >>> print(f"Mismatch: {has_mismatch}, Ratio: {ratio:.2e}")
     Mismatch: False, Ratio: 1.00e+06
     """
+    require_x64()
+    p0 = to_float64(p0)
     p0 = np.asarray(p0)
 
     # Get absolute values (ignore sign)
@@ -1115,6 +1180,8 @@ def detect_collinearity(
     >>> print(f"Collinear: {has_coll}")
     Collinear: True
     """
+    require_x64()
+    xdata = to_float64(xdata)
     xdata = np.asarray(xdata)
 
     # Only makes sense for multidimensional data
@@ -1199,6 +1266,10 @@ def check_problem_stability(
     >>> for issue_type, message, severity in report['issues']:
     ...     print(f"{severity}: {message}")
     """
+    require_x64()
+    xdata = to_float64(xdata)
+    ydata = to_float64(ydata)
+    p0 = to_float64(p0)
     xdata = np.asarray(xdata)
     ydata = np.asarray(ydata)
     if p0 is not None:
@@ -1216,8 +1287,16 @@ def check_problem_stability(
         issues.append(("invalid_ydata", "ydata contains NaN or Inf values", "critical"))
         recommendations.append("Remove or interpolate NaN/Inf values in ydata")
 
+    # Statistics use the finite entries (Check 1 reports the others): one NaN
+    # hides a large or zero range, one Inf invents one.
+    x_finite = xdata[np.isfinite(xdata)]
+    y_finite = ydata[np.isfinite(ydata)]
+
     # Check 2: Condition number
-    cond = estimate_condition_number(xdata)
+    # shortcut: N-D xdata is not filtered (needs the points axis).
+    cond = estimate_condition_number(
+        x_finite if xdata.ndim == 1 and x_finite.size else xdata
+    )
     if cond > 1e12:
         issues.append(
             (
@@ -1240,8 +1319,8 @@ def check_problem_stability(
         recommendations.append("Consider rescaling xdata")
 
     # Check 3: Data range issues
-    x_range = np.ptp(xdata)
-    y_range = np.ptp(ydata)
+    x_range = np.ptp(x_finite) if x_finite.size else np.nan
+    y_range = np.ptp(y_finite) if y_finite.size else np.nan
 
     if x_range == 0:
         issues.append(("constant_xdata", "xdata has zero range", "critical"))
@@ -1383,6 +1462,10 @@ def apply_automatic_fixes(
     ...     x, y, [2.0, 1.0], rescale_data=False
     ... )
     """
+    require_x64()
+    xdata = to_float64(xdata)
+    ydata = to_float64(ydata)
+    p0 = to_float64(p0)
     xdata = np.asarray(xdata, dtype=np.float64)
     ydata = np.asarray(ydata, dtype=np.float64)
     if p0 is not None:
@@ -1403,12 +1486,15 @@ def apply_automatic_fixes(
     # Fix 1: Rescale xdata if ill-conditioned or large range (only if rescale_data=True)
     if rescale_data:
         cond = stability_report["condition_number"]
-        x_range = np.ptp(xdata)
+        # Ranges over the finite entries: one NaN/Inf must not disable rescaling.
+        x_finite = xdata[np.isfinite(xdata)]
+        x_min, x_max = (
+            (np.min(x_finite), np.max(x_finite)) if x_finite.size else (0.0, 0.0)
+        )
+        x_range = x_max - x_min
 
         if cond > 1e10 or x_range > 1e4:
             # Normalize to [0, 1]
-            x_min = np.min(xdata)
-            x_max = np.max(xdata)
             # Check for finite range to avoid division warnings with inf data
             if x_range > 0 and np.isfinite(x_range):
                 xdata = (xdata - x_min) / x_range
@@ -1419,11 +1505,13 @@ def apply_automatic_fixes(
                 )
 
         # Fix 2: Rescale ydata if large range
-        y_range = np.ptp(ydata)
+        y_finite = ydata[np.isfinite(ydata)]
+        y_min, y_max = (
+            (np.min(y_finite), np.max(y_finite)) if y_finite.size else (0.0, 0.0)
+        )
+        y_range = y_max - y_min
         if y_range > 1e4 and np.isfinite(y_range):
             # Normalize to similar scale as x
-            y_min = np.min(ydata)
-            y_max = np.max(ydata)
             ydata = (ydata - y_min) / y_range
             fix_info["y_scale"] = y_range
             fix_info["y_offset"] = y_min
@@ -1458,7 +1546,7 @@ def apply_automatic_fixes(
         # Normalize each parameter independently to order of magnitude 1
         p0_fixed = np.copy(p0)
         for i in range(len(p0_fixed)):
-            if abs(p0_fixed[i]) > 0:
+            if np.isfinite(p0_fixed[i]) and p0_fixed[i] != 0:
                 # Get order of magnitude
                 order = 10 ** np.floor(np.log10(abs(p0_fixed[i])))
                 p0_fixed[i] = p0_fixed[i] / order

@@ -22,6 +22,10 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from nlsq.config import (
+    require_x64,
+    to_float64,
+)
 from nlsq.utils.safe_serialize import SafeSerializationError, safe_dumps, safe_loads
 
 if TYPE_CHECKING:
@@ -76,6 +80,8 @@ class CMAESCheckpointState:
     key_data: np.ndarray
     fitness_history: list[float] = field(default_factory=list)
     popsize: int = 0
+    # PRNG implementation of key_data; None in checkpoints that did not record it
+    key_impl: str | None = None
 
 
 def serialize_key(key: jax.Array) -> np.ndarray:
@@ -94,13 +100,16 @@ def serialize_key(key: jax.Array) -> np.ndarray:
     return np.asarray(jax.random.key_data(key))
 
 
-def deserialize_key(data: np.ndarray) -> jax.Array:
+def deserialize_key(data: np.ndarray, impl: str | None = None) -> jax.Array:
     """Reconstruct a typed JAX PRNG key from `serialize_key`'s output.
 
     Parameters
     ----------
     data : numpy.ndarray
         Raw key data; converted to ``uint32``.
+    impl : str, optional
+        PRNG implementation the data belongs to (``jax.random.key_impl`` of the
+        serialized key). None means the current JAX default.
 
     Returns
     -------
@@ -108,7 +117,7 @@ def deserialize_key(data: np.ndarray) -> jax.Array:
         Typed PRNG key built with ``jax.random.wrap_key_data``.
     """
 
-    return jax.random.wrap_key_data(jnp.asarray(data, dtype=jnp.uint32))
+    return jax.random.wrap_key_data(jnp.asarray(data, dtype=jnp.uint32), impl=impl)
 
 
 def serialize_evosax_state(
@@ -135,7 +144,7 @@ def serialize_evosax_state(
         "generation_counter": int(state.generation_counter),
     }
     for name in _EVOSAX_ARRAY_FIELDS:
-        out[name] = np.asarray(getattr(state, name))
+        out[name] = np.asarray(to_float64(getattr(state, name)))
     return out
 
 
@@ -163,6 +172,7 @@ def deserialize_evosax_state(
         replaced by the values in ``d``.
     """
 
+    require_x64()
     replacements: dict[str, Any] = {
         name: jnp.asarray(d[name]) for name in _EVOSAX_ARRAY_FIELDS
     }
@@ -371,6 +381,8 @@ class HPCCheckpointManager:
             for name, value in serialize_evosax_state(state).items():
                 state_group.create_dataset(name, data=value)
             state_group.create_dataset("key_data", data=state.key_data)
+            if state.key_impl is not None:
+                state_group.attrs["key_impl"] = state.key_impl
             state_group.create_dataset("popsize", data=state.popsize)
             state_group.create_dataset(
                 "fitness_history",
@@ -422,6 +434,7 @@ class HPCCheckpointManager:
             backup exists; the backup's own error propagates unchanged. A backup
             from a different problem raises ``CheckpointFingerprintMismatch``.
         """
+        require_x64()  # or the restored state is silently float32
         path = Path(path)
         bak_path = self.bak_path(path)
 
@@ -491,11 +504,13 @@ class HPCCheckpointManager:
                 "best_solution": vec,
             }
             # A wrong-length key would pass here and only fail in wrap_key_data on
-            # resume, outside the load()/.bak fallback.
+            # resume, outside the load()/.bak fallback. The same for an unknown
+            # key_impl, which jax.random.key rejects here.
+            key_impl = state_group.attrs.get("key_impl")
             check_checkpoint_dataset(
                 state_group["key_data"],
                 "key_data",
-                shape=jax.random.key_data(jax.random.key(0)).shape,
+                shape=jax.random.key_data(jax.random.key(0, impl=key_impl)).shape,
             )
             for name in _EVOSAX_ARRAY_FIELDS:
                 check_checkpoint_dataset(
@@ -508,6 +523,7 @@ class HPCCheckpointManager:
                     )
                 ),
                 "key_data": np.asarray(state_group["key_data"][()]),
+                "key_impl": key_impl,
                 "popsize": int(
                     read_checkpoint_scalar(state_group["popsize"], "popsize")
                 ),

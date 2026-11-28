@@ -57,15 +57,23 @@ class DefenseLayerTelemetry:
         # Warmup tokens stay unique across reset(): a warmup that is still live
         # keeps its token, which a restarted counter would hand out again.
         self._token_seq: int = 0
+        # Tokens of warmups that started and have not called record_warmup_end.
+        self._live_warmups: set[int] = set()
+        self._generation: int = 0  # number of resets
         self.reset()
 
     def reset(self) -> None:
-        """Reset all telemetry counters to zero."""
+        """Reset the counters.
+
+        Warmups still in flight stay counted in ``total_warmup_calls``: they can
+        still report per-warmup events, which must not exceed their denominator.
+        """
         with self._lock:
             self._reset_locked()
 
     def _reset_locked(self) -> None:
         """Reset counters; caller must hold self._lock."""
+        self._generation += 1
         self.layer1_warm_start_triggers: int = 0
         self.layer2_lr_mode_counts: dict[str, int] = {
             "refinement": 0,
@@ -75,7 +83,7 @@ class DefenseLayerTelemetry:
         }
         self.layer3_cost_guard_triggers: int = 0
         self.layer4_clip_triggers: int = 0
-        self.total_warmup_calls: int = 0
+        self.total_warmup_calls: int = len(self._live_warmups)
 
         # L-BFGS-specific telemetry counters
         self.lbfgs_history_buffer_fill_events: int = 0
@@ -85,8 +93,6 @@ class DefenseLayerTelemetry:
         # Steps already counted as failed, per warmup token: the exception path and the
         # deferred loss-increase check can both report a step, in either order.
         self._failed_steps: dict[int, set[int]] = {}
-        # Tokens of warmups that started and have not called record_warmup_end.
-        self._live_warmups: set[int] = set()
         # Failures reported by a warmup that began before this reset belong to the
         # old counters; counting them against the new denominator exceeds 100%.
         self._first_valid_token: int = self._token_seq + 1
@@ -123,10 +129,18 @@ class DefenseLayerTelemetry:
         with self._lock:
             self._live_warmups.discard(token)
 
-    def record_lbfgs_iteration(self) -> None:
-        """Record one L-BFGS step (denominator of the per-iteration rates)."""
+    def record_lbfgs_iteration(self) -> int:
+        """Record one L-BFGS step (denominator of the per-iteration rates).
+
+        Returns
+        -------
+        int
+            Reset generation the step was counted in. Pass it as ``generation=``
+            to :meth:`record_layer4_clip` for the same step.
+        """
         with self._lock:
             self.total_lbfgs_iterations += 1
+            return self._generation
 
     def record_layer1_trigger(self, relative_loss: float, threshold: float) -> None:
         """Record Layer 1 warm start detection trigger.
@@ -191,7 +205,9 @@ class DefenseLayerTelemetry:
                 },
             )
 
-    def record_layer4_clip(self, original_norm: float, max_norm: float) -> None:
+    def record_layer4_clip(
+        self, original_norm: float, max_norm: float, generation: int | None = None
+    ) -> None:
         """Record Layer 4 step clipping activation.
 
         Parameters
@@ -200,8 +216,14 @@ class DefenseLayerTelemetry:
             Original update norm before clipping
         max_norm : float
             Maximum allowed norm (clipping threshold)
+        generation : int, optional
+            Value returned by :meth:`record_lbfgs_iteration` for the clipped step.
+            The clip is dropped if the counters were reset since, because its step
+            is no longer counted. Default: always count it.
         """
         with self._lock:
+            if generation is not None and generation != self._generation:
+                return
             self.layer4_clip_triggers += 1
             self._log_event_locked(
                 "layer4_clip",
@@ -298,7 +320,9 @@ class DefenseLayerTelemetry:
         with self._lock:
 
             def pct(n: int, d: int) -> float:
-                return 100.0 * n / d if d > 0 else 0.0
+                # events recorded without a step generation/warmup token can
+                # straddle a reset()
+                return min(100.0, 100.0 * n / d) if d > 0 else 0.0
 
             calls = self.total_warmup_calls
             iters = self.total_lbfgs_iterations

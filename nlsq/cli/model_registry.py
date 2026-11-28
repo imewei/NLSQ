@@ -56,6 +56,7 @@ from nlsq.cli.model_validation import (
     validate_model,
     validate_path,
 )
+from nlsq.config import x64_restored
 
 logger = logging.getLogger("nlsq.cli.model_registry")
 
@@ -421,7 +422,8 @@ class ModelRegistry:
         function_name : str
             Function name (for error messages).
         is_trusted : bool
-            Whether to skip validation.
+            Whether to waive the security findings (``typing.Literal`` is never
+            waived).
         source : bytes, optional
             Exact file bytes to validate (the same bytes that get executed).
         strict : bool, default=False
@@ -430,7 +432,8 @@ class ModelRegistry:
         Raises
         ------
         ModelError
-            If security validation fails and not trusted.
+            If the file uses ``typing.Literal``, or if validation fails and the
+            file is not trusted.
         """
         validation_result = validate_model(
             path, trusted=is_trusted, source=source, strict=strict
@@ -445,6 +448,17 @@ class ModelRegistry:
 
         audit_logger = get_audit_logger()
         audit_logger.log_load_attempt(path, validation_result)
+
+        banned = validation_result.unwaivable_violations
+        if banned:
+            raise ModelError(
+                f"Security validation failed for {path}: {banned[0]}",
+                model_name=function_name,
+                model_type="custom",
+                context={"path": str(path), "violations": validation_result.violations},
+                suggestion="Annotate with a plain type such as str or int, and use "
+                "the typing module only as `typing.<name>`.",
+            )
 
         if not validation_result.is_valid and not is_trusted:
             violations_msg = "; ".join(validation_result.violations[:3])
@@ -461,7 +475,7 @@ class ModelRegistry:
                 },
                 suggestion=(
                     "Remove dangerous patterns, or set `trusted: true` in the "
-                    "YAML config's `model:` block to skip validation"
+                    "YAML config's `model:` block to waive the findings"
                     + (
                         " (strict allowlist mode is on: only the documented "
                         "module allowlist is permitted)"
@@ -522,7 +536,8 @@ class ModelRegistry:
             # the exec, so repeated loads do not accumulate modules.
             sys.modules[module_name] = module
             try:
-                with resource_limits():
+                # user code: it may switch 64-bit precision off
+                with resource_limits(), x64_restored():
                     # Intentional: runs the exact bytes validate_model() approved.
                     exec(code, module.__dict__)  # nosec B102
             finally:
@@ -761,12 +776,14 @@ class ModelRegistry:
             Configuration with:
             - path: str - Path to the Python file
             - function: str - Name of the model function
-            - trusted: bool - Skip security validation (default: False)
+            - trusted: bool - Waive security findings, except the
+              ``typing.Literal`` rule (default: False)
             - strict: bool - Enforce the opt-in strict allowlist (default:
               False; ``NLSQ_STRICT_MODELS=1`` turns it on globally)
         trusted : bool, default=False
-            If True, skip security validation. This is a keyword-only
-            argument that overrides config["trusted"].
+            If True, waive security findings, except the ``typing.Literal``
+            rule. This is a keyword-only argument that overrides
+            config["trusted"].
 
         Returns
         -------

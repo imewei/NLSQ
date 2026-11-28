@@ -15,7 +15,7 @@ import os
 import stat
 import tempfile
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -24,6 +24,7 @@ import jax.numpy as jnp
 import numpy as np
 import optax  # type: ignore[import-not-found,import-untyped]
 
+from nlsq.config import require_x64, to_float64
 from nlsq.utils.safe_serialize import safe_dumps, safe_loads
 
 if TYPE_CHECKING:
@@ -231,10 +232,11 @@ def read_checkpoint_array(
     Returns
     -------
     jax.Array
-        The dataset contents, ``jnp.array(dset)``.
+        The dataset contents; float datasets narrower than float64 are widened.
     """
+    require_x64()
     check_checkpoint_dataset(dset, name, shape=shape)
-    return jnp.array(dset)
+    return to_float64(jnp.array(dset))  # narrow floats widened, integers kept
 
 
 @dataclass
@@ -340,6 +342,22 @@ class CheckpointManager:
         - best_cost_global: Best cost value globally
         - phase_history: Complete phase history
         """
+        # narrow floats are widened (and x64 switched on); counters and keys are kept
+        state = replace(
+            state,
+            best_cost_global=float(state.best_cost_global),
+            **{
+                name: to_float64(getattr(state, name))
+                for name in (
+                    "normalized_params",
+                    "phase1_optimizer_state",
+                    "phase2_JTJ_accumulator",
+                    "phase2_JTr_accumulator",
+                    "best_params_global",
+                    "multistart_candidates",
+                )
+            },
+        )
         checkpoint_path = Path(checkpoint_path)
         checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
         # Write to a temp file and rename so a failed save never clobbers
@@ -395,6 +413,7 @@ class CheckpointManager:
         ValueError
             If checkpoint version is incompatible.
         """
+        require_x64()  # or the restored state is silently float32
         checkpoint_path = Path(checkpoint_path)
         if not checkpoint_path.exists():
             raise FileNotFoundError(f"Checkpoint not found: {checkpoint_path}")

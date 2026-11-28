@@ -387,7 +387,10 @@ class JsonFormatter(logging.Formatter):
             if hasattr(record, key):
                 log_data[key] = getattr(record, key)
 
-        return json.dumps(log_data, default=str)
+        # lazy: result_exporter imports this module
+        from nlsq.cli.result_exporter import _sanitize_nonfinite
+
+        return json.dumps(_sanitize_nonfinite(log_data), default=str, allow_nan=False)
 
 
 class ColoredConsoleFormatter(logging.Formatter):
@@ -492,7 +495,11 @@ class CLILogger:
             2: logging.INFO,
             3: logging.DEBUG,
         }
-        self.logger.setLevel(level_map[self._verbosity])
+        level_value = level_map[self._verbosity]
+        if self._console_handler is not None:
+            self._console_handler.setLevel(level_value)
+        # a file handler is promised every record, so the logger must pass them
+        self.logger.setLevel(logging.DEBUG if self._file_handler else level_value)
 
     _LOG_METHODS: ClassVar[frozenset[str]] = frozenset(
         {"debug", "info", "warning", "error", "critical", "exception", "log"},

@@ -42,12 +42,15 @@ Dangerous Patterns Blocked
 """
 
 import ast
+import hashlib
 import logging
 import os
 import sys
 import threading
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any
 
@@ -793,6 +796,67 @@ class ModelValidationResult:
     violations: list[str]
     signature: str | None = None
 
+    @property
+    def unwaivable_violations(self) -> list[str]:
+        """The violations that ``trusted`` does not waive: ``typing.Literal``."""
+        return [v for v in self.violations if v.startswith(_LITERAL_VIOLATION)]
+
+
+_LITERAL_VIOLATION = (
+    "typing.Literal is not allowed in custom model files "
+    "(use a plain type such as str or int)"
+)
+_TYPING_MODULES = frozenset({"typing", "typing_extensions"})
+# annotation helpers that happen to be called `typing`
+_OTHER_TYPING_MODULES = frozenset({"numpy.typing", "jax.typing"})
+_TYPING_VALUE_VIOLATION = (
+    f"{_LITERAL_VIOLATION}: the typing module may only be used as `typing.<name>`, "
+    "because what happens to it after being assigned or passed on cannot be checked"
+)
+# constructs that decide where `_uses_literal` looks, possibly imported renamed
+_TYPE_CONSTRUCTS = frozenset({"Annotated", "TypeAlias", "TypeAliasType", "TypeVar"})
+
+
+def _import_bindings(function: ast.AST) -> dict[str, bool]:
+    """Names that imports bind in ``function``'s own scope, mapped to True if one of
+    them is of a typing module. An import in a nested scope counts if it declares
+    the name ``nonlocal`` and ``function`` is the nearest function binding it."""
+    found: dict[str, bool] = {}
+    # (scope, the functions from ``function`` inwards that enclose it)
+    scopes: list[tuple[ast.AST, tuple[ast.AST, ...]]] = [(function, ())]
+    while scopes:
+        scope, outer = scopes.pop()
+        inner = outer if isinstance(scope, ast.ClassDef) else (*outer, scope)
+        aliases: list[ast.alias] = []
+        nonlocal_: set[str] = set()
+        nodes: list[ast.AST] = list(scope.body)  # type: ignore[attr-defined]
+        while nodes:
+            sub = nodes.pop()
+            if isinstance(sub, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                scopes.append((sub, inner))
+                continue
+            if isinstance(sub, (ast.Import, ast.ImportFrom)):
+                aliases.extend(sub.names)
+            elif isinstance(sub, ast.Nonlocal):
+                nonlocal_.update(sub.names)
+            nodes.extend(ast.iter_child_nodes(sub))
+        for alias in aliases:
+            name = (alias.asname or alias.name).split(".")[0]
+            if scope is function or (
+                name in nonlocal_
+                and next(
+                    (
+                        f
+                        for f in reversed(outer)
+                        if name in _function_scope(f)[0]  # type: ignore[arg-type]
+                    ),
+                    None,
+                )
+                is function
+            ):
+                found[name] = found.get(name, False) or alias.name in _TYPING_MODULES
+    return found
+
 
 class DangerousPatternVisitor(ast.NodeVisitor):
     """AST visitor that detects dangerous patterns in Python code."""
@@ -804,11 +868,217 @@ class DangerousPatternVisitor(ast.NodeVisitor):
         self._callees: set[int] = set()
         # local name -> dotted module path, from import statements seen so far
         self._aliases: dict[str, str] = {}
-        # (kind, locals, globals) of the enclosing function/class scopes
-        self._scopes: list[tuple[str, set[str], set[str]]] = []
+        # (kind, locals, globals, imports) of the enclosing function/class scopes
+        self._scopes: list[tuple[str, set[str], set[str], dict[str, bool]]] = []
+        # `from typing import *` seen: a bare `Literal` is then typing's
+        self._typing_star = False
+        # collected from the whole file first (see visit_Module)
+        self._typing_aliases: dict[str, str] = {}  # names bound to typing modules
+        self._literal_names: set[str] = set()  # names imported as `Literal`
+        self._local_literal = False  # the file defines its own `Literal`
+        self._renamed: dict[str, str] = {}  # `from typing import TypeVar as TV`
+        self._imported: set[str] = set()  # every name an import statement binds
+        self._typing_imports: set[str] = set()  # those bound by `import typing`
+        # ids of nodes that are the base of an attribute, and of Name nodes that
+        # refer to a lambda parameter
+        self._attribute_bases: set[int] = set()
+        self._lambda_parameter_uses: set[int] = set()
+
+    def visit_Module(self, node: ast.Module) -> Any:
+        """Record ``Literal`` bindings first: a function body may use a later one."""
+        bindings: list[tuple[ast.AST, ast.AST | None]] = []
+        for sub in ast.walk(node):
+            if isinstance(sub, ast.Attribute):
+                self._attribute_bases.add(id(sub.value))
+            elif isinstance(sub, ast.Lambda):
+                self._record_lambda_parameter_uses(sub)
+            if isinstance(sub, ast.Import):
+                for alias in sub.names:
+                    self._imported.add(alias.asname or alias.name.split(".")[0])
+                    if alias.name in _TYPING_MODULES:
+                        name = alias.asname or alias.name
+                        self._typing_aliases[name] = alias.name
+                        self._typing_imports.add(name)
+            elif isinstance(sub, ast.ImportFrom):
+                for alias in sub.names:
+                    self._imported.add(alias.asname or alias.name)
+                    if (
+                        alias.name in _TYPING_MODULES
+                        and f"{sub.module}.{alias.name}" not in _OTHER_TYPING_MODULES
+                    ):  # `from typing_extensions import typing`
+                        name = alias.asname or alias.name
+                        self._typing_aliases[name] = alias.name
+                        self._typing_imports.add(name)
+                    if alias.name == "Literal":
+                        self._literal_names.add(alias.asname or alias.name)
+                    elif alias.name == "*" and sub.module in _TYPING_MODULES:
+                        self._typing_star = True
+                    elif alias.name in _TYPE_CONSTRUCTS and alias.asname:
+                        self._renamed[alias.asname] = alias.name
+            elif isinstance(sub, (ast.ClassDef, ast.FunctionDef)):
+                self._local_literal |= sub.name == "Literal"
+            elif isinstance(sub, ast.Assign):
+                bindings += [(target, sub.value) for target in sub.targets]
+            elif isinstance(sub, (ast.AnnAssign, ast.NamedExpr)):
+                bindings.append((sub.target, sub.value))
+            elif isinstance(sub, ast.TypeAlias):
+                bindings.append((sub.name, None))
+        rebound: list[tuple[str, str]] = []
+        for target, value in bindings:
+            if isinstance(target, ast.Name):
+                self._local_literal |= target.id == "Literal"
+                if isinstance(value, ast.Name):
+                    rebound.append((target.id, value.id))
+        # `t = typing; u = t` hands the module on
+        while found := {
+            name: self._typing_aliases[source]
+            for name, source in rebound
+            if source in self._typing_aliases and name not in self._typing_aliases
+        }:
+            self._typing_aliases.update(found)
+        self.generic_visit(node)
+
+    def _record_lambda_parameter_uses(self, function: ast.Lambda) -> None:
+        """Names in a lambda body that refer to one of its parameters."""
+        a = function.args
+        every = [*a.posonlyargs, *a.args, *a.kwonlyargs, a.vararg, a.kwarg]
+        names = {arg.arg for arg in every if arg is not None}
+        for sub in ast.walk(function.body):
+            if isinstance(sub, ast.Name) and sub.id in names:
+                self._lambda_parameter_uses.add(id(sub))
+
+    def _is_local(self, node: ast.Name, *, typing_only: bool = False) -> bool:
+        """True if ``node`` is a parameter or local of an enclosing function or
+        lambda that no import there binds (with ``typing_only``, no import of a
+        typing module)."""
+        if id(node) in self._lambda_parameter_uses:
+            return True
+        scope = self._binding_scope(node.id)
+        if scope is None:
+            return False
+        imports = scope[3]
+        return not (node.id in imports and (imports[node.id] or not typing_only))
+
+    def _flag_typing_value(self) -> None:
+        if _TYPING_VALUE_VIOLATION not in self.violations:
+            self.violations.append(_TYPING_VALUE_VIOLATION)
+
+    def _reexports_typing(self, node: ast.Attribute) -> bool:
+        """True for ``<imported>.typing``, the typing module re-exported."""
+        parts: list[str] = []
+        root: ast.expr = node
+        while isinstance(root, ast.Attribute):
+            parts.append(root.attr)
+            root = root.value
+        if not isinstance(root, ast.Name) or root.id not in self._imported:
+            return False
+        head = self._aliases.get(root.id, root.id)
+        dotted = ".".join([head, *reversed(parts)])
+        return not self._is_local(root) and dotted not in _OTHER_TYPING_MODULES
+
+    def _flag_literal(self) -> None:
+        if _LITERAL_VIOLATION not in self.violations:
+            self.violations.append(_LITERAL_VIOLATION)
+
+    def _is_typing_literal(self, node: ast.AST) -> bool:
+        """True for a name or attribute chain that refers to ``typing.Literal``."""
+        parts: list[str] = []
+        while isinstance(node, ast.Attribute):
+            parts.append(node.attr)
+            node = node.value
+        if not isinstance(node, ast.Name):
+            return False
+        # `Literal` borrowed from a module that imports it: `some.module.Literal`
+        if (
+            parts
+            and parts[0] == "Literal"
+            and node.id in self._imported
+            and not self._is_local(node)
+        ):
+            return True
+        if not parts and (
+            node.id in self._literal_names
+            or (self._typing_star and node.id == "Literal")
+        ):
+            return True
+        head = self._aliases.get(node.id) or self._typing_aliases.get(node.id, node.id)
+        path = [*head.split("."), *reversed(parts)]
+        return path[-1] == "Literal" and not _TYPING_MODULES.isdisjoint(path[:-1])
+
+    def _construct_name(self, node: ast.expr) -> str:
+        """Last part of a (possibly quoted) dotted name, import renames undone."""
+        if isinstance(node, ast.Attribute):
+            return node.attr
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            name = node.value.split(".")[-1]
+        elif isinstance(node, ast.Name):
+            name = node.id
+        else:
+            return ""
+        return self._renamed.get(name, name)
+
+    def _type_nodes(self, node: ast.AST) -> Iterator[ast.AST]:
+        """Walk a type expression, leaving out the metadata of ``Annotated``."""
+        yield node
+        children: Iterable[ast.AST] = ast.iter_child_nodes(node)
+        if (
+            isinstance(node, ast.Subscript)
+            and self._construct_name(node.value) == "Annotated"
+            and isinstance(node.slice, ast.Tuple)
+            and node.slice.elts
+        ):
+            children = (node.value, node.slice.elts[0])
+        for child in children:
+            yield from self._type_nodes(child)
+
+    def _uses_literal(self, annotation: ast.expr) -> bool:
+        """True if ``annotation``, quoted parts included, mentions ``Literal``."""
+        for sub in self._type_nodes(annotation):
+            if self._is_typing_literal(sub):
+                return True
+            # a `Literal` the file never defines means typing's; quoted and
+            # postponed annotations load without evaluating it
+            if (
+                isinstance(sub, ast.Name)
+                and sub.id == "Literal"
+                and not self._local_literal
+            ):
+                return True
+            if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
+                try:
+                    quoted = ast.parse(sub.value.strip(), mode="eval")
+                except SyntaxError:
+                    continue
+                if self._uses_literal(quoted.body):
+                    return True
+        return False
+
+    def _check_lazy_type(self, *values: ast.expr | None) -> None:
+        """Flag ``Literal`` in a lazily evaluated type (alias value, TypeVar bound)."""
+        if any(v is not None and self._uses_literal(v) for v in values):
+            self._flag_literal()
+
+    def visit_TypeAlias(self, node: ast.TypeAlias) -> Any:
+        """Check the value of a ``type X = ...`` statement."""
+        self._check_lazy_type(node.value)
+        self.generic_visit(node)
+
+    def visit_TypeVar(self, node: ast.TypeVar) -> Any:
+        """Check the bound and default of a type parameter."""
+        self._check_lazy_type(node.bound, getattr(node, "default_value", None))
+        self.generic_visit(node)
 
     def visit_Name(self, node: ast.Name) -> Any:
         """Check for dangerous name references."""
+        if self._is_typing_literal(node):
+            self._flag_literal()
+        if (
+            node.id in self._typing_imports
+            and isinstance(node.ctx, ast.Load)
+            and id(node) not in self._attribute_bases
+            and not self._is_local(node, typing_only=True)
+        ):
+            self._flag_typing_value()
         if node.id in DANGEROUS_PATTERNS and not self._shadowed(node.id):
             self.violations.append(f"Dangerous name reference: {node.id}")
         if node.id == "open" and id(node) not in self._callees:
@@ -824,6 +1094,9 @@ class DangerousPatternVisitor(ast.NodeVisitor):
     def _check_annotation(self, annotation: ast.expr | None) -> None:
         """Reject string constants in annotations (they are eval()'d on demand)."""
         if annotation is None:
+            return
+        if self._uses_literal(annotation):
+            self._flag_literal()  # rejects the file; its values are not type strings
             return
         for sub in ast.walk(annotation):
             if (
@@ -882,7 +1155,8 @@ class DangerousPatternVisitor(ast.NodeVisitor):
         ):
             if child is not None:
                 self.visit(child)
-        self._scopes.append(("function", *_function_scope(node)))
+        scope = ("function", *_function_scope(node), _import_bindings(node))
+        self._scopes.append(scope)
         for stmt in node.body:
             self.visit(stmt)
         self._scopes.pop()
@@ -895,7 +1169,7 @@ class DangerousPatternVisitor(ast.NodeVisitor):
             self.visit(child)
         for tp in getattr(node, "type_params", ()):
             self.visit(tp)
-        self._scopes.append(("class", set(), set()))
+        self._scopes.append(("class", set(), set(), {}))
         for stmt in node.body:
             self.visit(stmt)
         self._scopes.pop()
@@ -904,27 +1178,45 @@ class DangerousPatternVisitor(ast.NodeVisitor):
         """True if ``name`` is a shadowable builtin bound by an enclosing function,
         so it cannot reach the builtin. Module/class bindings never count: code
         there runs in order and a Load before the binding hits the builtin."""
-        if name not in _SHADOWABLE_BUILTINS:
-            return False
-        for i, (kind, bound, declared_global) in enumerate(reversed(self._scopes)):
+        return name in _SHADOWABLE_BUILTINS and self._binding_scope(name) is not None
+
+    def _binding_scope(
+        self, name: str
+    ) -> tuple[str, set[str], set[str], dict[str, bool]] | None:
+        """The enclosing function scope that binds ``name``; None if there is none
+        or the name is declared global."""
+        for i, scope in enumerate(reversed(self._scopes)):
+            kind, bound, declared_global, _ = scope
             if kind == "class":
                 if i == 0:
-                    return False
+                    return None
                 continue  # methods skip enclosing class scopes
             if name in declared_global:
-                return False
+                return None
             if name in bound:
-                return True
-        return False
+                return scope
+        return None
 
     def visit_AnnAssign(self, node: ast.AnnAssign) -> Any:
         """Check variable annotations."""
         self._check_annotation(node.annotation)
+        if self._construct_name(node.annotation) == "TypeAlias":
+            self._check_lazy_type(node.value)
         self.generic_visit(node)
 
     def visit_Call(self, node: ast.Call) -> Any:
         """Check for dangerous function calls."""
         self._callees.add(id(node.func))
+        # the call spellings of a lazy type: bound, constraints or alias value
+        if self._construct_name(node.func) in ("TypeVar", "TypeAliasType"):
+            self._check_lazy_type(
+                *node.args[1:],
+                *(
+                    k.value
+                    for k in node.keywords
+                    if k.arg in ("bound", "default", "value")
+                ),
+            )
         if any(k.arg == "eval_str" for k in node.keywords):
             self.violations.append("Dangerous keyword argument: eval_str")
         # numpy.load(..., allow_pickle=...) executes pickle payloads
@@ -1094,6 +1386,15 @@ class DangerousPatternVisitor(ast.NodeVisitor):
         visit_Call only catches .attr() calls; this catches .attr access as a
         value (e.g. x.__subclasses__ stored in a variable, then called via [0]()).
         """
+        if self._is_typing_literal(node):
+            self._flag_literal()
+        if (
+            node.attr in _TYPING_MODULES
+            and isinstance(node.ctx, ast.Load)
+            and id(node) not in self._attribute_bases
+            and self._reexports_typing(node)
+        ):
+            self._flag_typing_value()
         if node.attr in DANGEROUS_PATTERNS:
             self.violations.append(f"Dangerous attribute access: .{node.attr}")
         else:
@@ -1262,6 +1563,11 @@ class DangerousPatternVisitor(ast.NodeVisitor):
                 f"Dangerous import: from {node.module} import ...",
             )
         for alias in node.names:
+            # `Literal` re-exported by any module is still typing.Literal
+            if alias.name == "Literal":
+                self._flag_literal()
+            elif alias.name == "*" and module_root in _TYPING_MODULES:
+                self._typing_star = True
             if module_root == "nlsq" and not node.level:
                 if alias.name == "*" or not _nlsq_import_ok(
                     f"{node.module}.{alias.name}"
@@ -1486,7 +1792,9 @@ def validate_model(
     path : Path
         Path to the model file to validate.
     trusted : bool, default=False
-        If True, skip validation (user explicitly trusts the model).
+        Recorded as ``is_trusted``. The file is analyzed either way; a caller
+        may then waive every violation except ``unwaivable_violations``
+        (``typing.Literal``).
     source : bytes, optional
         Raw file bytes to validate instead of reading ``path``. Callers that
         go on to execute the file pass the same bytes to the executor so the
@@ -1954,6 +2262,61 @@ def resource_limits(timeout: float = 10.0, memory_mb: int = 512):
             resource.setrlimit(resource.RLIMIT_AS, (old_soft, old_hard))
 
 
+# makes "no handler yet, add one" atomic; separate from _audit_logger_lock, which is
+# held while get_audit_logger() constructs an AuditLogger
+_audit_handler_lock = threading.Lock()
+
+
+class _ReleasingFileHandler(RotatingFileHandler):
+    """Rotating handler that holds the audit file open only while writing.
+
+    Each destination keeps its shared handler for the life of the process, so an
+    open stream per destination would cost one descriptor per run directory.
+    """
+
+    def __init__(self, *args: Any, **kwargs: Any):
+        super().__init__(*args, **kwargs)  # opens once: an unwritable path raises
+        self._release()
+
+    def _release(self) -> None:
+        """Close the stream; the next record reopens it."""
+        stream, self.stream = self.stream, None
+        if stream is not None:
+            stream.close()
+
+    def emit(self, record: logging.LogRecord) -> None:
+        """Write one record and release the file.
+
+        Parameters
+        ----------
+        record : logging.LogRecord
+            Record to write. ``Handler.handle`` holds the handler lock here.
+        """
+        try:
+            super().emit(record)
+        finally:
+            try:
+                self._release()
+            except OSError:
+                self.handleError(record)
+
+    def handleError(self, record: logging.LogRecord) -> None:
+        """Report a record that could not be written, with its text.
+
+        Parameters
+        ----------
+        record : logging.LogRecord
+            The record that failed.
+        """
+        # explicit: logging.raiseExceptions=False would otherwise drop it silently
+        logger.error(
+            "audit record not written to %s: %s",
+            self.baseFilename,
+            record.getMessage(),
+        )
+        super().handleError(record)
+
+
 class AuditLogger:
     """Audit logger for model loading attempts.
 
@@ -1998,24 +2361,26 @@ class AuditLogger:
 
     def _setup_logger(self):
         """Set up the audit logger with rotation."""
-        from logging.handlers import RotatingFileHandler
-
-        self._logger = logging.getLogger("nlsq.audit")
+        # one child logger per destination: a shared logger kept the first file's
+        # handler and sent every later instance's records there
+        digest = hashlib.sha256(str(Path(self.log_file).resolve()).encode()).hexdigest()
+        self._logger = logging.getLogger(f"nlsq.audit.{digest[:16]}")
         self._logger.setLevel(logging.INFO)
 
         # Avoid duplicate handlers
-        if not self._logger.handlers:
-            handler = RotatingFileHandler(
-                self.log_file,
-                maxBytes=self.max_size_bytes,
-                backupCount=min(self.retention_days, 10),
-            )
-            formatter = logging.Formatter(
-                "%(asctime)s - %(levelname)s - %(message)s",
-                datefmt="%Y-%m-%d %H:%M:%S",
-            )
-            handler.setFormatter(formatter)
-            self._logger.addHandler(handler)
+        with _audit_handler_lock:
+            if not self._logger.handlers:
+                handler = _ReleasingFileHandler(
+                    self.log_file,
+                    maxBytes=self.max_size_bytes,
+                    backupCount=min(self.retention_days, 10),
+                )
+                formatter = logging.Formatter(
+                    "%(asctime)s - %(levelname)s - %(message)s",
+                    datefmt="%Y-%m-%d %H:%M:%S",
+                )
+                handler.setFormatter(formatter)
+                self._logger.addHandler(handler)
 
     def log_load_attempt(
         self,
@@ -2037,7 +2402,8 @@ class AuditLogger:
         if user is None:
             user = os.getenv("USER", "unknown")
 
-        status = "ALLOWED" if result.is_valid or result.is_trusted else "BLOCKED"
+        waived = result.is_trusted and not result.unwaivable_violations
+        status = "ALLOWED" if result.is_valid or waived else "BLOCKED"
         trust_flag = " (trusted)" if result.is_trusted else ""
 
         message = f"{status}{trust_flag} - User: {user} - Path: {path}"

@@ -65,12 +65,22 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from nlsq.core.problem import finite_rows
+from nlsq.core._option_checks import warn_ignored_call_args
+from nlsq.core.covariance import _NLSQ_DIR, rank_warning_sink
+from nlsq.core.problem import finite_rows, rows_used_by_fit
 from nlsq.global_optimization.config import GlobalOptimizationConfig
 
 # Type-only import to avoid circular dependency
 if TYPE_CHECKING:
     from nlsq.core.minpack import CurveFit
+from nlsq.config import (
+    model_output,
+    read_host,
+    read_host_options,
+    require_x64,
+    to_float64,
+    x64_restored,
+)
 from nlsq.global_optimization.sampling import (
     _PRIMES,
     center_samples_around_p0,
@@ -103,6 +113,13 @@ def _unwrap_timeit(out: Any) -> Any:
     return result
 
 
+def _tag_timeit(out: Any, modes: dict[str, Any], diagnostics: dict) -> Any:
+    """Add the diagnostics to a ``timeit`` tuple's result (no other mode has one)."""
+    if modes.keys() == {"timeit"}:
+        out[2]["multistart_diagnostics"] = diagnostics
+    return out
+
+
 def _format_tuple_mode(
     result: Any,
     f: Callable,
@@ -116,14 +133,15 @@ def _format_tuple_mode(
     form, without re-solving (a re-solve would exceed max_nfev and re-run stateful
     models/callbacks)."""
     if modes.keys() == {"timeit"}:
-        return result._timeit_out  # the winner's own tuple, with its solver timing
+        # the winner's own tuple, with its solver timing
+        return _tag_timeit(result._timeit_out, modes, result["multistart_diagnostics"])
     from nlsq.core.minpack import _apply_output_flags
 
     if n_rows is not None and modes.get("return_eval"):
         model = f
 
         def f(x: Any, *params: Any) -> Any:  # constant model: one value per row
-            out = jnp.asarray(model(x, *params))
+            out = jnp.asarray(model_output(model(x, *params)))
             return jnp.broadcast_to(out, (n_rows,)) if out.ndim == 0 else out
 
     return _apply_output_flags(
@@ -224,7 +242,7 @@ def _fit_single_start(
             loss = float(np.sum(np.asarray(result.fun) ** 2))
         else:
             # Fallback: compute from residuals
-            predictions = f(xdata, *result.popt)
+            predictions = model_output(f(xdata, *result.popt))
             loss = float(np.sum((ydata - np.asarray(predictions)) ** 2))
         # NaN must not be able to sort ahead of a genuinely successful,
         # finite-loss fit -- coerce any non-finite loss (NaN included) to
@@ -343,13 +361,26 @@ def _install_defer_filter() -> None:
             lg.addFilter(_defer_filter)
 
 
-def _fit_start_quietly(buf: list[logging.LogRecord], *args: Any) -> tuple:
+def _replay_winner(records: list[logging.LogRecord], rank_warnings: list[str]) -> None:
+    """Re-log the winning start's deferred records and repeat its rank warning."""
+    for record in records:
+        record._nlsq_replay = True  # type: ignore[attr-defined]
+        logging.getLogger(record.name).handle(record)
+    for message in dict.fromkeys(rank_warnings):
+        warnings.warn(message, OptimizeWarning, skip_file_prefixes=_NLSQ_DIR)
+
+
+def _fit_start_quietly(
+    buf: list[logging.LogRecord], rank_warnings: list[str], *args: Any
+) -> tuple:
     ident = threading.get_ident()
     prev = _quiet_threads.get(ident)
     _quiet_threads[ident] = buf
+    token = rank_warning_sink.set(rank_warnings)
     try:
         return _fit_single_start(*args)
     finally:
+        rank_warning_sink.reset(token)
         if prev is None:
             _quiet_threads.pop(ident, None)
         else:
@@ -655,6 +686,9 @@ class MultiStartOrchestrator:
             Parallel diagnostics with keys ``parallel``, ``n_workers``,
             ``wall_time_sec``.
         """
+        require_x64()
+        xdata = to_float64(xdata)
+        ydata = to_float64(ydata)
         if len(starting_points) == 0:
             return [], {"parallel": False, "n_workers": 0, "wall_time_sec": 0.0}
 
@@ -704,6 +738,7 @@ class MultiStartOrchestrator:
         # has fully joined. It is refcounted (not catch_warnings) so overlapping
         # multi-start calls from different user threads cannot leak the filter.
         start_logs: list[list[logging.LogRecord]] = [[] for _ in range(n_starts)]
+        rank_warnings: list[list[str]] = [[] for _ in range(n_starts)]
         _install_defer_filter()
         with _suppress_optimize_warning():
             if n_workers <= 1:
@@ -711,6 +746,7 @@ class MultiStartOrchestrator:
                 for i, p0 in enumerate(starting_points):
                     results[i] = _fit_start_quietly(
                         start_logs[i],
+                        rank_warnings[i],
                         f,
                         xdata,
                         ydata,
@@ -765,6 +801,7 @@ class MultiStartOrchestrator:
                             run_start,
                             i,
                             start_logs[i],
+                            rank_warnings[i],
                             f,
                             xdata,
                             ydata,
@@ -793,11 +830,11 @@ class MultiStartOrchestrator:
             "wall_time_sec": wall_time,
         }
 
-        # Re-log only the winner's deferred warnings (stable sort: first min wins).
+        # stable sort: first min wins
         best_i = min(range(n_starts), key=lambda i: _start_rank(results[i]))
-        for record in start_logs[best_i]:
-            record._nlsq_replay = True  # type: ignore[attr-defined]
-            logging.getLogger(record.name).handle(record)
+        # with no finite start the single-start fallback emits its own warnings
+        finite = np.isfinite(results[best_i][1])
+        _replay_winner(start_logs[best_i], rank_warnings[best_i] if finite else [])
 
         # Converged starts first, then by loss (ascending)
         results.sort(key=_start_rank)
@@ -909,6 +946,10 @@ class MultiStartOrchestrator:
         >>> print(f"Best params: {result.popt}")
         >>> print(f"Multi-start diagnostics: {result.multistart_diagnostics}")
         """
+        require_x64()
+        # read each input once, here: a later conversion would run its __array__ again
+        xdata, ydata, p0, bounds = map(read_host, (xdata, ydata, p0, bounds))
+        read_host_options(kwargs)
         xdata = np.asarray(xdata)
         ydata = np.asarray(ydata)
         from nlsq.core.minpack import _bounds_as_tuple
@@ -954,7 +995,7 @@ class MultiStartOrchestrator:
                 **tuple_modes,
             )
             if isinstance(result, tuple):
-                return result  # type: ignore[return-value]
+                return _tag_timeit(result, tuple_modes, diagnostics)
 
             # Add diagnostics to result
             result["multistart_diagnostics"] = diagnostics
@@ -964,9 +1005,17 @@ class MultiStartOrchestrator:
         # return_eval/full_output curve_fit ignores timeit, so attempts run plain.
         kwargs["timeit"] = tuple_modes.keys() == {"timeit"}
 
-        # Rows with NaN/Inf (dropped later by nan_policy='omit') must not reach the
-        # p0 / bounds heuristics, which would return NaN for them.
-        x_fin, y_fin = finite_rows(xdata, ydata)
+        # The p0 / bounds heuristics see only the rows the fit uses (no masked,
+        # omitted or zero-weight rows) and no NaN/Inf, which would give NaN.
+        x_fin, y_fin = finite_rows(
+            *rows_used_by_fit(
+                xdata,
+                ydata,
+                kwargs.get("sigma"),
+                kwargs.get("data_mask"),
+                kwargs.get("nan_policy"),
+            )
+        )
 
         # Determine number of parameters
         user_p0_given = p0 is not None
@@ -1066,16 +1115,19 @@ class MultiStartOrchestrator:
 
         diagnostics["n_starts_generated"] = len(starting_points)
 
+        # the starts run with this warning filtered out, so say it once here
+        warn_ignored_call_args(None, kwargs.get("kwargs"))
         # Evaluate all starting points
         self.logger.info(f"Evaluating {len(starting_points)} starting points")
-        evaluation_results, parallel_diag = self.evaluate_starting_points(
-            f=f,
-            xdata=xdata,
-            ydata=ydata,
-            starting_points=starting_points,
-            bounds=fit_bounds,
-            **kwargs,
-        )
+        with x64_restored():  # runs the user model
+            evaluation_results, parallel_diag = self.evaluate_starting_points(
+                f=f,
+                xdata=xdata,
+                ydata=ydata,
+                starting_points=starting_points,
+                bounds=fit_bounds,
+                **kwargs,
+            )
 
         # Merge parallel diagnostics
         diagnostics.update(parallel_diag)

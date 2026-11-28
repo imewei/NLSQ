@@ -21,6 +21,16 @@ import jax.numpy as jnp
 import numpy as np
 from jax.scipy.linalg import cholesky, solve_triangular
 
+from nlsq.config import (
+    model_output,
+    read_host,
+    read_host_options,
+    require_x64,
+    to_float64,
+    x64_restored,
+)
+from nlsq.core._option_checks import warn_ignored_call_args
+from nlsq.core.covariance import _NLSQ_DIR
 from nlsq.global_optimization.bounds_transform import (
     compute_default_popsize,
     transform_from_bounds,
@@ -82,19 +92,27 @@ def _reject_stale_checkpoint(
 
 
 def _split_covariance_sigma(
-    sigma: jax.Array | None, n_data: int
+    sigma: jax.Array | None, y_shape: tuple[int, ...]
 ) -> tuple[jax.Array | None, jax.Array | None]:
-    """Return ``(cholesky_factor, 1-D sigma)``; exactly one is non-None for sigma.
+    """Return ``(cholesky_factor, sigma)``; exactly one is non-None for sigma.
 
     A 2-D sigma is a covariance matrix: it is whitened with its Cholesky
     factor, as ``curve_fit`` does (``residuals / sigma`` would broadcast
-    (N,)/(N,N) to inf).
+    (N,)/(N,N) to inf). Any other sigma must be a scalar or have the shape of
+    ydata: ``(N, 1, 1)`` would broadcast every sigma against every residual.
     """
     if sigma is None:
         return None, None
+    n_data = y_shape[0]
     if sigma.ndim == 0:  # scalar sigma: chunked streaming needs a per-sample axis
         return None, jnp.full(n_data, sigma)
     if sigma.ndim != 2:
+        if sigma.shape != y_shape:
+            raise ValueError(
+                f"sigma must be a scalar, have the shape of ydata {y_shape} or "
+                f"be a ({n_data}, {n_data}) covariance matrix, got shape "
+                f"{sigma.shape}",
+            )
         return None, sigma
     if sigma.shape != (n_data, n_data):
         raise ValueError(
@@ -213,11 +231,17 @@ def _check_chunk_invariance(
         0.3 + 0.4 * odd,
         0.7 - 0.4 * odd,
     )
+
+    def predict(x: jax.Array, params: jax.Array) -> jax.Array:
+        out = jnp.atleast_1d(model_output(model_func(x, *params)))
+        # _residuals broadcasts a size-1 output, so compare it per sample too
+        return jnp.broadcast_to(out, (x.shape[axis],)) if out.shape == (1,) else out
+
     for frac in fractions:
         params = lower + frac * (upper - lower)
         try:
-            got = jnp.atleast_1d(model_func(both, *params))
-            want = [jnp.atleast_1d(model_func(x, *params)) for x in blocks]
+            got = predict(both, params)
+            want = [predict(x, params) for x in blocks]
         except Exception:
             return  # the real evaluation reports model errors
         if any(w.shape != (chunk,) for w in want) or got.shape != (k * chunk,):
@@ -243,11 +267,12 @@ def _residuals(y: jax.Array, predictions: jax.Array) -> jax.Array:
 
     Without this a ``(n, 1)`` prediction broadcasts against ``(n,)`` data into an
     ``(n, n)`` residual matrix, and integer operands wrap before the SSR is formed.
-    A scalar prediction (constant model) is broadcast, as ``curve_fit`` does.
+    A scalar or length-1 prediction (constant model) is broadcast, as
+    ``curve_fit`` does.
     """
     y = jnp.asarray(y, dtype=jnp.float64)
     predictions = jnp.asarray(predictions)
-    if predictions.shape not in (y.shape, ()):
+    if predictions.shape not in (y.shape, (), (1,)):
         raise ValueError(
             f"model output shape {predictions.shape} does not match ydata shape "
             f"{y.shape}; CMA-ES needs one prediction per observation"
@@ -297,7 +322,7 @@ def _create_fitness_function(
     """
     n_data = ydata.shape[0]
 
-    chol, sigma = _split_covariance_sigma(sigma, n_data)
+    chol, sigma = _split_covariance_sigma(sigma, ydata.shape)
     sample_axis = _streaming_axis(xdata, n_data, data_chunk_size)
 
     if sample_axis is not None:
@@ -345,7 +370,7 @@ def _create_fitness_function(
             def body(ssr_total, chunk):
                 x_chunk, y_chunk, sigma_chunk, valid_mask = chunk
                 x_chunk = jnp.moveaxis(x_chunk, 0, sample_axis)
-                predictions = model_func(x_chunk, *params_bounded)
+                predictions = model_output(model_func(x_chunk, *params_bounded))
                 residuals = _residuals(y_chunk, predictions)
                 if chol is not None:
                     # Whitening needs every residual: collect, solve after scan
@@ -386,7 +411,7 @@ def _create_fitness_function(
             )
 
             # Compute predictions
-            predictions = model_func(xdata, *params_bounded)
+            predictions = model_output(model_func(xdata, *params_bounded))
 
             # Compute residuals
             residuals = _residuals(ydata, predictions)
@@ -618,7 +643,7 @@ class CMAESOptimizer:
         if not is_evosax_available():
             raise ImportError(
                 "evosax is required for CMA-ES optimization. "
-                "Install with: pip install 'nlsq[global]'",
+                "Install with: pip install evosax",
             )
 
     @classmethod
@@ -686,7 +711,15 @@ class CMAESOptimizer:
         Raises
         ------
         ValueError
-            If bounds are not provided (required for CMA-ES).
+            If bounds are not provided (required for CMA-ES), if ``args`` is passed,
+            or if ``loss``, a tolerance, ``max_nfev``, ``tr_solver`` or ``f_scale``
+            is invalid.
+
+        Warns
+        -----
+        OptimizeWarning
+            If the NLSQ refinement fails (the unrefined CMA-ES result is returned),
+            or if ``kwargs`` is passed while refinement is disabled.
 
         Notes
         -----
@@ -710,6 +743,20 @@ class CMAESOptimizer:
           ``checkpoint_interval`` as a partial mitigation (periodic saves
           still apply even when the preemption signal itself is missed).
         """
+        require_x64()
+        # read each input once: a later conversion would run its __array__ again
+        xdata, ydata, p0, sigma, bounds = map(
+            read_host, (xdata, ydata, p0, sigma, bounds)
+        )
+        read_host_options(kwargs)
+        from nlsq.core.minpack import _check_optimizer_kwargs
+
+        # before the search: the refinement turns its own errors into a failed result
+        _check_optimizer_kwargs(kwargs)
+        xdata = to_float64(xdata)
+        ydata = to_float64(ydata)
+        p0 = to_float64(p0)
+        sigma = to_float64(sigma)
         # Validate bounds
         if bounds is None:
             raise ValueError(
@@ -822,10 +869,19 @@ class CMAESOptimizer:
         # Determine initial solution
         if p0 is not None:
             p0_jax = jnp.asarray(p0)
-            # A p0 exactly on a bound maps to logit(1e-8) ~ -18, where the sigmoid
-            # is flat and the search cannot leave the bound (restart_strategy="none").
-            margin = 1e-2 * (upper_bounds - lower_bounds)
-            p0_jax = jnp.clip(p0_jax, lower_bounds + margin, upper_bounds - margin)
+            # A p0 on (or beyond) a bound maps to logit(1e-8) ~ -18, where the
+            # sigmoid is flat and the search cannot leave the bound, so move it 1%
+            # inwards. An interior p0 is kept: with wide bounds 1% can be far away.
+            # shortcut: an interior p0 within 1e-8 of the width counts as on the
+            # bound (transform_from_bounds clamps there); needs rescaled bounds.
+            width = upper_bounds - lower_bounds
+            on_bound = (p0_jax - lower_bounds <= 1e-8 * width) | (
+                upper_bounds - p0_jax <= 1e-8 * width
+            )
+            inward = jnp.clip(
+                p0_jax, lower_bounds + 1e-2 * width, upper_bounds - 1e-2 * width
+            )
+            p0_jax = jnp.where(on_bound, inward, p0_jax)
             # Transform to unbounded space
             initial_solution = transform_from_bounds(p0_jax, lower_bounds, upper_bounds)
             logger.debug(f"CMA-ES starting from p0={np.asarray(p0_jax)}")
@@ -862,7 +918,11 @@ class CMAESOptimizer:
         diagnostics = CMAESDiagnostics()
 
         # Run CMA-ES optimization (diagnostics updated in place)
-        with self._preemption_handling(checkpoint_manager) as preemption_event:
+        # x64_restored: the generations run the user model
+        with (
+            x64_restored(),
+            self._preemption_handling(checkpoint_manager) as preemption_event,
+        ):
             best_params_unbounded, best_fitness, generations = self._run_cmaes(
                 fitness_fn,
                 initial_solution,
@@ -910,6 +970,7 @@ class CMAESOptimizer:
                 result.get("success", getattr(refined, "success", True))
             )
         else:
+            warn_ignored_call_args(None, kwargs.get("kwargs"))
             result = self._unrefined_result(
                 best_params, best_fitness, n_params, diagnostics
             )
@@ -1247,7 +1308,7 @@ class CMAESOptimizer:
                     serialize_evosax_state(loaded),
                     state,
                 )
-                key = deserialize_key(loaded.key_data)
+                key = deserialize_key(loaded.key_data, loaded.key_impl)
                 best_solution = loaded.best_solution
                 best_fitness = jnp.asarray(loaded.best_fitness)
                 diagnostics.fitness_history = list(loaded.fitness_history)
@@ -1292,6 +1353,7 @@ class CMAESOptimizer:
                 best_solution=best_solution,
                 best_fitness=float(best_fitness),
                 key_data=serialize_key(current_key),
+                key_impl=str(jax.random.key_impl(current_key)),
                 fitness_history=list(diagnostics.fitness_history),
                 popsize=popsize,
             )
@@ -1474,6 +1536,7 @@ class CMAESOptimizer:
 
             # Run optimization loop
             stagnation_counter = 0
+            few_finite = False  # the current streak includes an unmeasurable spread
             gen = -1
             for gen in range(self.config.max_generations):
                 key, key_ask, key_tell = jax.random.split(key, 3)
@@ -1516,8 +1579,11 @@ class CMAESOptimizer:
                 )
                 if restarter.check_stagnation(fitness_spread / (fitness_scale or 1.0)):
                     stagnation_counter += 1
+                    # A spread over < 2 finite candidates restarts, but is not ftol
+                    few_finite = few_finite or int(jnp.sum(finite_mask)) < 2
                 else:
                     stagnation_counter = 0
+                    few_finite = False
 
                 # Trigger restart after sustained stagnation (5 consecutive)
                 if stagnation_counter >= 5:
@@ -1567,7 +1633,9 @@ class CMAESOptimizer:
             # Update global best
             if float(run_best_fitness) < restarter.best_fitness:
                 best_run_reason = _run_end_reason(
-                    float(state.std), self.config.tol_x, stagnation_counter
+                    float(state.std),
+                    self.config.tol_x,
+                    0 if few_finite else stagnation_counter,
                 )
             restarter.update_best(run_best_solution, float(run_best_fitness))
 
@@ -1788,6 +1856,12 @@ class CMAESOptimizer:
             raise
         except Exception as e:
             logger.warning(f"NLSQ refinement failed: {e}. Using CMA-ES result.")
+            warnings.warn(
+                f"NLSQ refinement failed: {e}. Returning the unrefined CMA-ES "
+                "result; its covariance is not an estimate.",
+                OptimizeWarning,
+                skip_file_prefixes=_NLSQ_DIR,
+            )
             # Return the CMA-ES point, but flag the failure so callers do not
             # report an unrefined (rough-pcov) result as a converged fit.
             return {
@@ -1802,7 +1876,8 @@ class CMAESOptimizer:
     def _weighted_ssr(f: Any, x: Any, y: Any, sigma: Any, p: Any) -> float:
         """Weighted sum of squared residuals; ``inf`` if non-finite or f fails."""
         try:
-            r = np.asarray(y, dtype=float) - np.asarray(f(x, *p), dtype=float)
+            predicted = np.asarray(model_output(f(x, *p)))
+            r = np.asarray(y, dtype=float) - predicted
             if sigma is not None:
                 sig = np.asarray(sigma, dtype=float)
                 if sig.ndim == 2:

@@ -16,6 +16,7 @@ from typing import Any, Literal
 
 import numpy as np
 
+from nlsq.config import read_host, read_host_options, read_slice
 from nlsq.core._option_checks import coerce_absolute_sigma
 from nlsq.streaming.specs import (
     Auto,
@@ -77,9 +78,9 @@ def _reject_output_flags(opts: Mapping[str, Any]) -> None:
 def _all_finite(a: Any, block: int = 1_000_000) -> bool:
     """``np.isfinite(a).all()``, reading a 1-D (or scalar) sliceable source by blocks."""
     if not getattr(a, "shape", None):
-        return bool(np.isfinite(np.asarray(a)).all())
+        return bool(np.isfinite(np.asarray(read_host(a))).all())
     return all(
-        bool(np.isfinite(np.asarray(a[s : s + block])).all())
+        bool(np.isfinite(np.asarray(read_slice(a, slice(s, s + block)))).all())
         for s in range(0, a.shape[0], block)
     )
 
@@ -96,8 +97,8 @@ def _validated_sources(
     A sliceable source (h5py, zarr, memmap) is not read whole before the strategy is
     known: only the exact path streams its sources; every other path gets arrays.
     """
-    xdata = xdata if hasattr(xdata, "shape") else np.asarray(xdata)
-    ydata = ydata if hasattr(ydata, "shape") else np.asarray(ydata)
+    xdata = xdata if hasattr(xdata, "shape") else np.asarray(read_host(xdata))
+    ydata = ydata if hasattr(ydata, "shape") else np.asarray(read_host(ydata))
 
     # Check for edge cases (scipy convention: 2-D xdata is (k, M), points on last axis)
     x_shape, y_shape = tuple(xdata.shape), tuple(ydata.shape)
@@ -116,8 +117,36 @@ def _validated_sources(
     if n_x < 2:
         raise ValueError(f"Need at least 2 data points for fitting, got {n_x}.")
     if not (isinstance(strategy, Auto) and isinstance(strategy.resolve(n_x), Exact)):
-        xdata, ydata = np.asarray(xdata), np.asarray(ydata)
+        xdata, ydata = (np.asarray(read_host(a)) for a in (xdata, ydata))
     return xdata, ydata, n_x
+
+
+def _estimated_p0(
+    p0: Any, f: Any, xdata: Any, ydata: Any, sigma: Any, kwargs: Mapping[str, Any]
+) -> Any:
+    """``p0="auto"`` estimated from the rows the fit will use, as ``curve_fit`` does.
+
+    The estimator reads the whole data, so a chunk factory or a lazy source (memmap,
+    HDF5, Zarr), which is only ever read a chunk at a time, raises ``ValueError``.
+    """
+    from nlsq.core.problem import _is_auto_p0
+
+    if not _is_auto_p0(p0):
+        return p0
+    import jax
+
+    in_memory = (int, float, list, tuple, np.ndarray, np.generic, jax.Array)
+    if any(
+        a is not None and (not isinstance(a, in_memory) or isinstance(a, np.memmap))
+        for a in (xdata, ydata, sigma)
+    ) or (ydata is None):
+        raise ValueError(
+            "p0='auto' needs xdata, ydata and sigma as in-memory NumPy or JAX arrays; "
+            "pass an explicit p0 with a chunk factory or a lazy source"
+        )
+    from nlsq.core.minpack import _resolve_auto_p0
+
+    return _resolve_auto_p0(f, xdata, ydata, sigma, dict(kwargs))
 
 
 def fit_with_strategy(
@@ -172,17 +201,30 @@ def fit_with_strategy(
         with ``Hybrid``, or if ``Auto`` resolves to ``Exact`` but the input
         cannot be fitted by exact streaming for a data reason, if the data are
         empty, of mismatched length or have fewer than 2 points, or if the exact
-        path's own input checks fail (see ``exact_lm_fit``).
+        path's own input checks fail (see ``exact_lm_fit``; complex data is one), or
+        if ``p0="auto"`` is used with a chunk factory or a lazy source.
     TypeError
         If ``strategy`` is not a known large-fit strategy, if ``kwargs``
-        contains a key the strategy owns (or any key for ``Hybrid``), or if
-        ``xdata`` or ``ydata`` is a scalar.
+        contains a key the strategy owns (or any key for ``Hybrid``), if
+        ``xdata`` or ``ydata`` is a scalar, or if ``p0`` is complex on the exact
+        or chunked path.
     ExactSolverError
         If the exact streaming fit ends with termination ``"stalled"`` or
         ``"max_nfev"``; the result is on ``.result``.
     RuntimeError
         If the chunked fit fails.
     """
+    from nlsq.core.minpack import _bounds_as_tuple
+
+    # read the arrays every route holds in memory; x, y and sigma may be lazy
+    # sources, which only the exact route can stream
+    p0, bounds = map(read_host, (p0, bounds))
+    read_host_options(kwargs)
+    # nothing to stream without a shape: read such a source now, once
+    xdata, ydata, sigma = (
+        a if hasattr(a, "shape") else read_host(a) for a in (xdata, ydata, sigma)
+    )
+    bounds = _bounds_as_tuple(bounds)  # scipy.optimize.Bounds -> (lb, ub)
     common: dict[str, Any] = {
         "sigma": sigma,
         "absolute_sigma": coerce_absolute_sigma(absolute_sigma),
@@ -196,7 +238,7 @@ def fit_with_strategy(
             f,
             xdata,
             ydata,
-            p0,
+            _estimated_p0(p0, f, xdata, ydata, sigma, kwargs),
             memory_limit_gb=memory_limit_gb,
             show_progress=show_progress,
             compute_covariance=compute_covariance,
@@ -216,6 +258,16 @@ def fit_with_strategy(
     xdata, ydata, n_x = _validated_sources(strategy, xdata, ydata)
 
     n_points = n_x
+    resolved = strategy.resolve(n_points) if isinstance(strategy, Auto) else strategy
+    if not isinstance(resolved, InMemory):  # curve_fit estimates "auto" itself
+        chunked = strategy.chunked if isinstance(strategy, Auto) else strategy
+        options = {**getattr(chunked, "options", {}), **kwargs}  # e.g. data_mask
+        weights = sigma
+        if not isinstance(resolved, Exact) and sigma is not None:
+            # these paths read everything anyway
+            sigma = common["sigma"] = read_host(sigma)
+            weights = np.asarray(sigma)
+        p0 = _estimated_p0(p0, f, xdata, ydata, weights, options)
 
     if isinstance(strategy, Hybrid):
         if not compute_covariance:
@@ -276,6 +328,8 @@ def fit_with_strategy(
             warnings.warn(msg, UserWarning, stacklevel=3)
             _logger.info(msg)
             strategy = auto.chunked
+    # no route below streams its sources
+    xdata, ydata, common["sigma"] = map(read_host, (xdata, ydata, common["sigma"]))
     if isinstance(strategy, InMemory):
         return _fit_in_memory(
             strategy,
@@ -326,6 +380,7 @@ def _fit_exact(
     ``ExactSolverError``; the explicit route raises them unchanged."""
     from nlsq.config import get_memory_config
     from nlsq.streaming import exact_lm
+    from nlsq.streaming.normal_equations import as_real_p0
     from nlsq.streaming.strategy import (
         build_large_strategy,
         check_exact_sources,
@@ -348,7 +403,7 @@ def _fit_exact(
             ) from err
         raise
     if p0 is not None:
-        p0 = np.asarray(p0, dtype=float)  # a complex list p0 must raise TypeError
+        p0 = as_real_p0(p0)
     p0_arr, exact_bounds = normalize_p0_bounds(f, p0, bounds)
     # (p,) shapes and lb < ub elementwise; prepare_bounds only broadcasts scalars
     lb, ub = exact_lm.check_bounds(exact_bounds, len(p0_arr))
@@ -437,14 +492,23 @@ def _exact_ineligible(
     Scalar and signed ``sigma`` are not reasons. Non-finite ``xdata``/``ydata`` under
     ``check_finite=False`` is a data reason (chunked would absorb the NaN silently).
     """
+    from nlsq.core.problem import reject_complex_inputs
     from nlsq.streaming.exact_lm import (
         check_bounds,
         check_model_contract,
         derive_chunk_size,
     )
+    from nlsq.streaming.normal_equations import as_real_p0
     from nlsq.streaming.strategy import normalize_p0_bounds
 
     chunked = auto.chunked
+    # dtype only (nothing is read), so the error is not a chunked fallback or hint
+    reject_complex_inputs(
+        *(
+            a if getattr(getattr(a, "dtype", None), "kind", None) == "c" else None
+            for a in (xdata, ydata, sigma)
+        )
+    )
     if chunked.method is not None:
         return "engine", "Auto.chunked sets method"
     if chunked.multistart.enabled:
@@ -471,7 +535,7 @@ def _exact_ineligible(
     if not check_finite and not (_all_finite(xdata) and _all_finite(ydata)):
         return "data", "xdata or ydata has non-finite values (check_finite=False)"
     if p0 is not None:
-        p0 = np.asarray(p0, dtype=float)
+        p0 = as_real_p0(p0)
     p0_arr, probe_bounds = normalize_p0_bounds(f, p0, bounds)
     # the exact solver probes the model at p0 clipped into the box, so must this
     lo, hi = check_bounds(probe_bounds, len(p0_arr))
@@ -489,12 +553,11 @@ def _exact_ineligible(
         memory_limit_gb if chunk_size is None else None,
         chunk_size,
     )
+    head = slice(min(n_points, _PROBE_POINTS, max(chunk, 2)))
+    probe = np.asarray(read_slice(xdata, head))
+    reject_complex_inputs(probe, None)  # before the model sees it
     try:
-        check_model_contract(
-            f,
-            p0_arr,
-            np.asarray(xdata[: min(n_points, _PROBE_POINTS, max(chunk, 2))]),
-        )
+        check_model_contract(f, p0_arr, probe)
     except ValueError as err:
         if not str(err).startswith("model is not pointwise"):
             raise
@@ -588,6 +651,7 @@ def _fit_in_memory(
     compute_covariance: bool,
     kwargs: dict[str, Any],
 ) -> Any:
+    from nlsq.core.least_squares import _real_array  # lazy: heavy module
     from nlsq.streaming.strategy import build_large_strategy
 
     reject_owned_kwargs(strategy, kwargs)
@@ -596,9 +660,9 @@ def _fit_in_memory(
         fit_kwargs["compute_covariance"] = False
     if sigma is not None:
         fit_kwargs["sigma"] = sigma
-    _lb, _ub = bounds
-    _lb = np.atleast_1d(np.asarray(_lb, dtype=float))
-    _ub = np.atleast_1d(np.asarray(_ub, dtype=float))
+    # real check first: the cast could turn a complex all-infinite pair into the
+    # unbounded default, which is then elided
+    _lb, _ub = (np.atleast_1d(_real_array("bounds", b)) for b in bounds)
     n_p = None if p0 is None else np.size(p0)
     # a malformed all-infinite pair is forwarded so curve_fit rejects it; only the
     # canonical scalar default (or one entry per parameter) is elided

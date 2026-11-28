@@ -266,7 +266,9 @@ class DataLoader:
     >>> # xy.shape = (2, n_points), z.shape = (n_points,)
     """
 
-    def is_2d_data(self, config: dict[str, Any]) -> bool:
+    def is_2d_data(
+        self, config: dict[str, Any], file_format: str | None = None
+    ) -> bool:
         """Check if configuration specifies 2D surface data.
 
         2D mode is enabled when a 'z' column/key is specified in the
@@ -277,25 +279,24 @@ class DataLoader:
         ----------
         config : dict
             Configuration dictionary.
+        file_format : str, optional
+            ``"ascii"``, ``"csv"``, ``"npz"`` or ``"hdf5"``: only that format's
+            section is consulted. ``None`` consults every section.
 
         Returns
         -------
         bool
             True if 2D surface data mode, False for 1D curve data.
         """
-        # Check columns config (ASCII/CSV)
-        columns_config = config.get("columns") or {}
-        if columns_config.get("z") is not None:
-            return True
-
-        # Check NPZ config
-        npz_config = config.get("npz") or {}
-        if npz_config.get("z_key") is not None:
-            return True
-
-        # Check HDF5 config
-        hdf5_config = config.get("hdf5") or {}
-        return hdf5_config.get("z_path") is not None
+        return any(
+            (config.get(section) or {}).get(key) is not None
+            for section, key, formats in (
+                ("columns", "z", ("ascii", "csv")),
+                ("npz", "z_key", ("npz",)),
+                ("hdf5", "z_path", ("hdf5",)),
+            )
+            if file_format is None or file_format in formats
+        )
 
     def load(
         self,
@@ -342,12 +343,25 @@ class DataLoader:
         # Detect or get format
         file_format = self.detect_format(file_path, config)
 
+        # a `columns:` heading with nothing under it parses as None; rejected for
+        # every format, like the desktop import, and before anything reads it
+        blank = config.get("columns", {})
+        if blank is None or (isinstance(blank, str) and not blank.strip()):
+            raise DataLoadError(
+                "data.columns is blank, so no data was loaded",
+                file_path=file_path,
+                suggestion="List the columns under it as a mapping (for example x: 0 "
+                "and y: 1), or delete the 'columns:' line to use the default columns.",
+            )
+
         # Determine if this is 2D surface data
-        is_2d = self.is_2d_data(config)
+        is_2d = self.is_2d_data(config, file_format)
 
         # YAML `x: yes` parses to True; bool is an int subclass and would index
         # numpy as a boolean mask instead of a column.
-        for key, col in (config.get("columns") or {}).items():
+        # only the text loaders read `columns`; it is inactive for NPZ/HDF5
+        columns = config.get("columns") if file_format in ("ascii", "csv") else None
+        for key, col in (columns or {}).items():
             if isinstance(col, bool):
                 raise DataLoadError(
                     f"columns.{key} must be a column index or name, got boolean {col}",
@@ -645,6 +659,19 @@ class DataLoader:
             csv_config, "missing_values", ["", "NA", "null", "NaN"]
         )
         skip_header = cfg_get(csv_config, "skip_header", 0)
+        missing_markers = {
+            str(m)
+            for m in (
+                [missing_values]
+                if isinstance(missing_values, str)
+                else missing_values or []
+            )
+        }
+
+        def _cell(c: str) -> str:
+            # genfromtxt applies a list of markers per column and ignores a marker
+            # that parses as a number (-9999), which would then enter the fit
+            return "nan" if c.strip() in missing_markers else c
 
         # Read header names if present
         header_names: list[str] | None = None
@@ -697,14 +724,6 @@ class DataLoader:
                     file_format="csv",
                     suggestion="Set csv.encoding (e.g. latin-1) to match the file.",
                 ) from e
-            missing_markers = {
-                str(m)
-                for m in (
-                    [missing_values]
-                    if isinstance(missing_values, str)
-                    else missing_values or []
-                )
-            }
             if (
                 header_names
                 and csv_config.get("header") is None  # an explicit header: true wins
@@ -736,7 +755,13 @@ class DataLoader:
                 # delimiter ("1,000", "a, b") stays ONE column but is no longer
                 # numeric, so it loads as NaN instead of splitting the row.
                 if len(delimiter) != 1:
-                    yield from (line.replace('"', "") for line in fh)
+                    for i, line in enumerate(fh):
+                        text = _strip_unquoted_comment(line.rstrip("\r\n"))
+                        if i >= total_skip and text.strip():
+                            text = delimiter.join(
+                                _cell(c) for c in text.replace('"', "").split(delimiter)
+                            )
+                        yield text.replace('"', "") + "\n"
                     return
                 # "skip_header" lines are physical; everything after is parsed by
                 # the same logical-record parser as the header (blank/comment
@@ -752,8 +777,10 @@ class DataLoader:
                         continue
                     row = next(csv.reader([record], delimiter=delimiter), [])
                     yield delimiter.join(
-                        " ".join(c.replace(delimiter, " ").split("\n")).replace(
-                            "\r", " "
+                        _cell(
+                            " ".join(c.replace(delimiter, " ").split("\n")).replace(
+                                "\r", " "
+                            )
                         )
                         for c in row
                     )
@@ -1159,9 +1186,18 @@ class DataLoader:
                         file_format="hdf5",
                     )
                 _check_load_size(math.prod(dset.shape), path, file_path, "hdf5", limit)
-                if math.prod(dset.shape) > 0 and dset.id.get_storage_size() == 0:
+                if (
+                    math.prod(dset.shape) > 0
+                    and dset.id.get_storage_size() == 0
+                    and not (
+                        math.prod(dset.shape) <= _HDF5_SPARSE_CHECK_MIN_ELEMENTS
+                        and dset.id.get_create_plist().fill_value_defined()
+                        == h5py.h5d.FILL_VALUE_USER_DEFINED
+                    )
+                ):
                     # Declared but never written: reading would allocate the whole
                     # declared shape (tiny file, huge array) and yield fill values.
+                    # A small dataset with an explicit fill value is intentional.
                     raise DataLoadError(
                         f"Dataset '{path}' has no stored data (declared shape "
                         f"{tuple(dset.shape)}, 0 bytes on disk)",
@@ -1372,12 +1408,23 @@ class DataLoader:
                 suggestion="Ensure sigma data has the same number of points as other data.",
             )
 
-        # Check minimum points
-        if n_points < min_points:
+        # Check minimum points. sigma=inf rows have zero weight, so they are not
+        # observations (with require_finite they are rejected as non-finite below)
+        n_zero_weight = 0
+        if sigma is not None and not require_finite:
+            n_zero_weight = int(np.sum(np.isposinf(sigma)))
+        n_used = n_points - n_zero_weight
+        if n_used < min_points:
+            message = (
+                f"Insufficient data points: got {n_used}, "
+                f"minimum required is {min_points}"
+            )
+            if n_zero_weight:
+                message += f" ({n_zero_weight} rows with sigma=inf are not counted)"
             raise DataLoadError(
-                f"Insufficient data points: got {n_points}, minimum required is {min_points}",
+                message,
                 file_path=file_path,
-                context={"num_points": n_points, "min_points": min_points},
+                context={"num_points": n_used, "min_points": min_points},
                 suggestion="Provide more data points or reduce validation.min_points.",
             )
 
