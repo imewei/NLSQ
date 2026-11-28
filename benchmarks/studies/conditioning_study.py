@@ -305,7 +305,7 @@ def fit_tsqr(
     theta = np.asarray(p0, dtype=np.float64)
     R, c, F = factor(theta)
     nfev, lam, nu = 1, LAM0, 2.0
-    D = np.zeros(p)
+    D_max = np.zeros(p)
     while True:
         termination = stationary(R, c, F)
         if termination:
@@ -314,7 +314,7 @@ def fit_tsqr(
             termination = "max_nfev"
             break
         g = R.T @ c
-        D = _damping(D, R.T @ R)
+        D_max, D = _damping(D_max, R.T @ R)
         accepted = out_of_budget = False
         attempts = 0
         while attempts < ATTEMPT_CAP and lam <= LAMBDA_MAX:

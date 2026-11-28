@@ -11,12 +11,13 @@ import numpy as np
 import pytest
 
 from nlsq import curve_fit, curve_fit_large, fit
-from nlsq.config import model_output, to_float64
+from nlsq.config import ComplexOutputError, model_output, to_float64
 from nlsq.core.least_squares import AutoDiffJacobian, LeastSquares
 from nlsq.core.sparse_jacobian import SparseJacobianComputer, SparseOptimizer
 from nlsq.core.trf import TrustRegionReflective
 from nlsq.global_optimization import GlobalOptimizationConfig, TournamentSelector
 from nlsq.streaming import specs
+from nlsq.streaming.hybrid_config import HybridStreamingConfig
 
 X = np.linspace(0.0, 4.0, 200)
 TRUE = np.array([2.5, 1.3, 0.5])
@@ -59,6 +60,12 @@ def _curve_fit(**options):
         return popt, pcov
 
     return run
+
+
+# the dtype comparison needs a few steps, not convergence
+SHORT_HYBRID = HybridStreamingConfig(
+    warmup_iterations=5, max_warmup_iterations=5, gauss_newton_max_iterations=5
+)
 
 
 def _large(strategy):
@@ -159,7 +166,7 @@ CASES = {
     "robust-jac": _curve_fit(analytic=True, loss="soft_l1"),
     "return-eval": lambda f, jac, y: curve_fit(f, X, y, p0=P0, full_output=True)[:2],
     "large-exact": _large(specs.Exact()),
-    "large-hybrid": _large(specs.Hybrid()),
+    "large-hybrid": _large(specs.Hybrid(SHORT_HYBRID)),
     "large-chunked": _large(specs.Chunked()),
     "direct": _direct(False),
     "direct-jac": _direct(True),
@@ -241,7 +248,7 @@ def _tournament():
     ],
 )
 def test_complex_outputs_are_refused_with_a_clear_message(run):
-    with pytest.raises((ValueError, RuntimeError), match="fits real residuals"):
+    with pytest.raises(ComplexOutputError, match="fits real residuals"):
         run()
 
 

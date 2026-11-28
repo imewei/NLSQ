@@ -38,7 +38,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   input arrived in, because widening adds no information. Not converted: the extra `args` and `kwargs` of
   `LeastSquares.least_squares`. They reach `fun` and `jac` unchanged, and only when `xdata` and `ydata` are not both
   given; with data they are ignored, now with an `OptimizeWarning` that names them (they were dropped silently), also
-  for `curve_fit(..., kwargs=...)`. `curve_fit` rejects `args`.
+  for `curve_fit(..., kwargs=...)`. `curve_fit` rejects `args`, and so do the CMA-ES and hybrid streaming routes.
+- **Arguments and warnings that were lost** (breaking): `CMAESOptimizer.fit` and `fit()` with hybrid streaming dropped
+  `args` silently or reported it as a failed refinement; they now raise `ValueError`. `fit()` with hybrid streaming
+  warns about `kwargs` (`method="hybrid_streaming"` already rejects them). A misspelled `loss` raises before the
+  CMA-ES search instead of ending in `success=False`, and so do a NaN tolerance and an invalid `max_nfev`, `tr_solver`
+  or `f_scale` given to `CMAESOptimizer.fit`. A CMA-ES refinement that fails now also emits an `OptimizeWarning`.
+  Multi-start repeats the winning start's rank-deficient covariance warning, which was filtered with the warnings of
+  all starts.
 - **Model, Jacobian and loss outputs are computed in float64** (breaking): what a model, Jacobian, residual function
   or loss returns is widened to float64 before NLSQ uses it. A `float32`-returning residual made a direct
   `LeastSquares.least_squares` call and `TrustRegionReflective` solve in float32, and a `float32` Jacobian did the

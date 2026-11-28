@@ -24,7 +24,11 @@ from nlsq.core.trf import BoundsContext, TrustRegionReflective
 from nlsq.diagnostics import DiagnosticsConfig, GradientMonitor
 from nlsq.diagnostics.plugin import PluginRegistry, run_plugins
 from nlsq.diagnostics.types import PluginResult
-from nlsq.global_optimization import CMAESOptimizer, MultiStartOrchestrator
+from nlsq.global_optimization import (
+    CMAESConfig,
+    CMAESOptimizer,
+    MultiStartOrchestrator,
+)
 from nlsq.global_optimization.checkpoint import (
     _EVOSAX_ARRAY_FIELDS,
     CMAESCheckpointState,
@@ -87,6 +91,10 @@ def _recording_model(seen):
 MODEL = _recording_model(set())
 
 
+# one short run: these tests check dtypes and reads, not the search
+SHORT_CMA = CMAESConfig(max_generations=5, popsize=8, restart_strategy="none", seed=0)
+
+
 def _tournament(model):
     selector = TournamentSelector(
         np.stack([P0, P0 * np.float32(1.1)]),
@@ -102,7 +110,9 @@ FITS = {
     "fit_auto_global": lambda m: (
         nlsq.fit(m, X, Y, p0=P0, bounds=BOUNDS, workflow="auto_global").popt
     ),
-    "cmaes": lambda m: CMAESOptimizer().fit(m, X, Y, p0=P0, bounds=BOUNDS)["popt"],
+    "cmaes": lambda m: CMAESOptimizer(config=SHORT_CMA).fit(
+        m, X, Y, p0=P0, bounds=BOUNDS
+    )["popt"],
     "multi_start": lambda m: (
         MultiStartOrchestrator().fit(m, X, Y, p0=P0, bounds=BOUNDS).popt
     ),
@@ -171,9 +181,9 @@ def test_fit_switches_x64_back_on(name, x64_off):
 
 SIGMA_FITS = {
     "curve_fit": lambda s: nlsq.curve_fit(MODEL, X, Y, p0=P0, sigma=s).popt,
-    "cmaes": lambda s: CMAESOptimizer().fit(MODEL, X, Y, p0=P0, bounds=BOUNDS, sigma=s)[
-        "popt"
-    ],
+    "cmaes": lambda s: CMAESOptimizer(config=SHORT_CMA).fit(
+        MODEL, X, Y, p0=P0, bounds=BOUNDS, sigma=s
+    )["popt"],
     "large_exact": lambda s: nlsq.curve_fit_large(
         MODEL, X, Y, p0=P0, sigma=s, strategy=Exact()
     )[0],

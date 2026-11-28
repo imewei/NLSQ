@@ -29,6 +29,7 @@ __all__ = [
     "coerce_absolute_sigma",
     "is_integral",
     "is_integral_count",
+    "require_real",
     "require_usable_tolerances",
     "validate_f_scale",
     "validate_max_nfev",
@@ -239,6 +240,27 @@ def warn_ignored_call_args(args: Any, kwargs: Any) -> None:
         OptimizeWarning,
         skip_file_prefixes=_NLSQ_DIR,
     )
+
+
+def require_real(name: str, value: Any) -> None:
+    """Reject complex input, naming the argument.
+
+    Parameters
+    ----------
+    name : str
+        Argument name used in the message.
+    value : Any
+        The value to check.
+
+    Raises
+    ------
+    ValueError
+        If ``value`` is complex (see :func:`has_complex`).
+    """
+    if has_complex(value):
+        raise ValueError(
+            f"`{name}` must be real-valued; complex input is not supported."
+        )
 
 
 def has_complex(a: Any) -> bool:

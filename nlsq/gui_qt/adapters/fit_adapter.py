@@ -40,7 +40,11 @@ import numpy as np
 from nlsq.callbacks import StopOptimization
 from nlsq.config import require_x64
 from nlsq.core.minpack import fit
-from nlsq.gui_qt.session_state import VALID_WORKFLOWS, n_points
+from nlsq.gui_qt.session_state import (
+    MULTISTART_WORKFLOWS,
+    VALID_WORKFLOWS,
+    n_points,
+)
 from nlsq.result import CurveFitResult, OptimizeWarning
 from nlsq.result.curve_fit_result import call_model
 
@@ -445,7 +449,7 @@ def _resolve_workflow(
         raise ValueError(
             f"Unknown workflow {workflow!r}; expected one of {sorted(VALID_WORKFLOWS)}"
         )
-    if workflow in ("auto_global", "hpc") and not (
+    if workflow in MULTISTART_WORKFLOWS and not (
         bounds is not None
         and np.all(np.isfinite(bounds[0]))
         and np.all(np.isfinite(bounds[1]))
@@ -494,7 +498,7 @@ def _global_search_kwargs(
 ) -> dict[str, Any]:
     """Multi-start and checkpoint kwargs for the workflows that support them."""
     # hpc delegates to auto_global, so it takes the same multi-start controls
-    if workflow in ("auto_global", "hpc") and config.n_starts > 0:
+    if workflow in MULTISTART_WORKFLOWS and config.n_starts > 0:
         kwargs: dict[str, Any] = {
             "n_starts": config.n_starts,
             "sampler": config.sampler,
@@ -607,7 +611,7 @@ def execute_fit(
     workflow = _resolve_workflow(config.workflow, bounds, notes, can_multistart)
     if (
         can_multistart
-        and config.workflow in ("auto_global", "hpc")
+        and config.workflow in MULTISTART_WORKFLOWS
         and workflow == "auto"
     ):
         fit_kwargs.update(

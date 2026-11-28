@@ -97,9 +97,11 @@ from nlsq.core._option_checks import (
     validate_f_scale,
     validate_max_nfev,
     validate_tr_solver,
+    warn_ignored_call_args,
 )
 from nlsq.core.covariance import _NLSQ_DIR, pcov_from_jacobian
 from nlsq.core.least_squares import LeastSquares, prepare_bounds
+from nlsq.core.loss_functions import LossFunctionsJIT
 from nlsq.core.problem import (
     PrepareContext,
     _initialize_feasible,
@@ -2364,8 +2366,8 @@ def _reject_options_ignored_by_hybrid(
     It minimizes plain least squares over every row, so a robust loss,
     ``data_mask`` and ``nan_policy='omit'`` would otherwise be silently dropped;
     so would the output options, because the engine always computes pcov and
-    these routes return a CurveFitResult. ``ignored`` option names (tolerances
-    etc.) only warn.
+    these routes return a CurveFitResult. ``args`` raises, as in ``curve_fit``;
+    ``kwargs`` and the ``ignored`` option names (tolerances etc.) only warn.
     """
     if not kwargs.get("compute_covariance", True):
         raise ValueError(
@@ -2390,6 +2392,9 @@ def _reject_options_ignored_by_hybrid(
             "The hybrid streaming workflow does not support data_mask or "
             "nan_policy='omit'; filter the data before calling fit()."
         )
+    if "args" in kwargs:
+        raise ValueError("'args' is not a supported keyword argument.")
+    warn_ignored_call_args(None, kwargs.get("kwargs"))
     # options other routes implement; a truthy one here would be dropped silently
     ignored = set(ignored) | {
         name
@@ -2574,6 +2579,13 @@ def _check_optimizer_kwargs(kwargs: dict[str, Any]) -> None:
     The CMA-ES refinement swallows exceptions, which would turn these input
     errors into ``success=False`` results. Messages match ``least_squares``.
     """
+    if "args" in kwargs:
+        raise ValueError("'args' is not a supported keyword argument.")
+    loss = kwargs.get("loss", "linear")
+    if not callable(loss) and loss != "linear":
+        losses = LossFunctionsJIT().IMPLEMENTED_LOSSES
+        if loss not in losses:
+            raise ValueError(f"`loss` must be one of {losses.keys()} or a callable.")
     for name in ("ftol", "xtol", "gtol"):
         if kwargs.get(name) is not None:
             check_not_nan(name, kwargs[name])

@@ -40,6 +40,8 @@ def n_points(xdata: Any) -> int:
 
 
 VALID_WORKFLOWS = frozenset({"auto", "auto_global", "hpc"})
+# workflows that search from several starts; the fit and the exported script must agree
+MULTISTART_WORKFLOWS = frozenset({"auto_global", "hpc"})
 
 
 @dataclass(slots=True)

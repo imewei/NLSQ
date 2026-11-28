@@ -19,7 +19,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from nlsq.config import model_output, require_x64, to_float64
-from nlsq.core._option_checks import has_complex
+from nlsq.core._option_checks import require_real
 from nlsq.streaming.normal_equations import NormalEquations, cached_kernel
 from nlsq.streaming.validators import validate_group_variance_bounds
 from nlsq.utils.logging import get_logger
@@ -150,10 +150,7 @@ def reject_complex(**inputs: Any) -> None:
         If any input holds complex values.
     """
     for name, value in inputs.items():
-        if has_complex(value):
-            raise ValueError(
-                f"`{name}` must be real-valued; complex input is not supported."
-            )
+        require_real(name, value)
 
 
 def validate_phase_data(x_data: Any, y_data: Any) -> None:

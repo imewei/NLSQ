@@ -28,13 +28,12 @@ from PySide6.QtWidgets import (
 if TYPE_CHECKING:
     from nlsq.gui_qt.theme import ThemeConfig
 
+from nlsq.gui_qt.session_state import MULTISTART_WORKFLOWS
 from nlsq.gui_qt.widgets.param_config import _FloatEdit
 
 __all__ = ["AdvancedOptionsWidget"]
 
 logger = logging.getLogger(__name__)
-
-_AUTO_WORKFLOWS = ("auto", "auto_global")
 
 
 class AdvancedOptionsWidget(QWidget):
@@ -426,7 +425,7 @@ class AdvancedOptionsWidget(QWidget):
                 self._multistart_check.setChecked(workflow == "auto_global")
             self._workflow = workflow
             # hpc delegates to multi-start, so its options apply with the box off
-            self._multistart_group.setEnabled(workflow in ("auto_global", "hpc"))
+            self._multistart_group.setEnabled(workflow in MULTISTART_WORKFLOWS)
             if changed:
                 self._emit_options()
 

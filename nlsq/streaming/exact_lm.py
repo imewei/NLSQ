@@ -37,6 +37,7 @@ from nlsq.config import (
 from nlsq.core._option_checks import (
     coerce_absolute_sigma,
     is_integral_count,
+    require_real,
     require_usable_tolerances,
     validate_max_nfev,
     validate_tolerance,
@@ -55,7 +56,6 @@ from nlsq.streaming.normal_equations import (
     FactorySource,
     PassStats,
     _block,
-    _require_real,
     _source_len,
     as_real_p0,
     closing_on_error,
@@ -471,18 +471,20 @@ def _offset_dominated(st: PassStats) -> bool:
     return bool(scale > 0 and st.y_hi - st.y_lo < OFFSET_SPAN * scale)
 
 
-def _damping(D_prev: np.ndarray, H: np.ndarray) -> np.ndarray:
-    """Moré running maximum of diag(H); 1 where it is still zero (a zero column: ``g_j = 0``).
+def _damping(D_max: np.ndarray, H: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Moré running maximum of diag(H), and the damping scale built from it.
 
-    ``D_prev`` must be the measured maximum, never a previous return value: the fallback 1
-    would persist as curvature and freeze a column that becomes informative below it.
+    Returns ``(D_max, D)``: the updated measured maximum, and the same with 1 where it is
+    still zero (a zero column: ``g_j = 0``). Pass ``D_max`` back in, never ``D``: the
+    fallback 1 would persist as curvature and freeze a column that becomes informative
+    below it.
 
     No floor relative to ``max(D)``: it would swamp a parameter whose ``H_jj`` is >1e10
     below the largest and freeze it, breaking Marquardt scale invariance (:func:`_solve`
     works in the ``D``-scaled coordinates, so a wide range of ``D`` costs no accuracy).
     """
-    D = np.maximum(D_prev, np.diag(H))
-    return np.where(D > 0, D, 1.0)
+    D_max = np.maximum(D_max, np.diag(H))
+    return D_max, np.where(D_max > 0, D_max, 1.0)
 
 
 def _finite(st: PassStats) -> bool:
@@ -559,7 +561,7 @@ def _place(
     # the cast drops an imaginary part boxed in an object array; numeric arrays are
     # decided from the dtype alone (no read, no copy)
     for name, a in zip(("xdata", "ydata", "sigma"), arrays, strict=False):
-        _require_real(a, name)
+        require_real(name, a)
     placed = [jnp.asarray(a, dtype=jnp.float64) for a in arrays]
     return placed[0], placed[1], (None if sigma is None else placed[2])
 
@@ -705,7 +707,7 @@ def _check_inputs(
         # dtype only (a lazy source is not read): values, including those of object
         # arrays, are checked per chunk by _block, or by _place before its cast
         if getattr(getattr(a, "dtype", None), "kind", None) == "c":
-            _require_real(a, name)
+            require_real(name, a)
     n, p = _source_len(x), len(p0)
     if sigma is not None and len(sigma.shape) != 0:  # a scalar is broadcast per chunk
         if len(sigma.shape) != 1:
@@ -1235,8 +1237,7 @@ def exact_lm_fit(  # noqa: C901 - ported LM loop kept intact from the prototype
             cost, g, H, free, theta, lo, hi, gtol, ftol, rel <= EXACT_FIT_EPS
         )
         Hf, gf = H[np.ix_(free, free)], g[free]
-        D_max = np.maximum(D_max, np.diag(H))
-        D = _damping(D_max, H)
+        D_max, D = _damping(D_max, H)
         polished = 0
         while termination == "ftol" and nfev < max_nfev:
             # The certificate stops before a step it bounds by ftol*F; take that undamped
@@ -1287,8 +1288,7 @@ def exact_lm_fit(  # noqa: C901 - ported LM loop kept intact from the prototype
             ):
                 break
             Hf, gf = H[np.ix_(free, free)], g[free]
-            D_max = np.maximum(D_max, np.diag(H))
-            D = _damping(D_max, H)
+            D_max, D = _damping(D_max, H)
         if polished:
             # Certify the point that is returned: the polish is judged by the step and the
             # cost (which rounding can leave unchanged), so a cost that fell or stayed put
@@ -1298,8 +1298,7 @@ def exact_lm_fit(  # noqa: C901 - ported LM loop kept intact from the prototype
                 cost, g, H, free, theta, lo, hi, gtol, ftol, rel <= EXACT_FIT_EPS
             )
             Hf, gf = H[np.ix_(free, free)], g[free]
-            D_max = np.maximum(D_max, np.diag(H))
-            D = _damping(D_max, H)
+            D_max, D = _damping(D_max, H)
         if termination:
             break
         if nfev >= max_nfev:

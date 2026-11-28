@@ -29,7 +29,10 @@ from nlsq.config import (
     require_x64,
     x64_restored,
 )
-from nlsq.core._option_checks import has_complex
+from nlsq.core._option_checks import (
+    has_complex,
+    require_real,
+)
 
 _jax_config = JAXConfig()  # enables jax_enable_x64, as every nlsq module does
 
@@ -355,14 +358,6 @@ def _padded(xc: Any, yc: Any, sc: Any, chunk: int) -> tuple[Any, Any, Any, jax.A
     )
 
 
-def _require_real(a: Any, name: str) -> None:
-    """The real-only rule of ``curve_fit``: a float cast drops the imaginary part."""
-    if has_complex(a):
-        raise ValueError(
-            f"`{name}` must be real-valued; complex input is not supported."
-        )
-
-
 def as_real_p0(p0: Any) -> np.ndarray:
     """``p0`` as a float64 array, rejecting complex values before the cast.
 
@@ -392,7 +387,7 @@ def _as64(a: Any, name: str) -> Any:
         return a
     a = read_host(a)  # once: the checks and the cast below work on the array
     with x64_restored():  # an object array runs user code when it is converted
-        _require_real(a, name)
+        require_real(name, a)
         if isinstance(a, jax.Array):
             return jnp.asarray(a, dtype=jnp.float64)
         return np.asarray(a, dtype=np.float64)

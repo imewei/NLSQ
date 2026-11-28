@@ -41,7 +41,10 @@ from nlsq.gui_qt.adapters.fit_adapter import (
     evaluate_model,
     parameter_confidence_intervals,
 )
-from nlsq.gui_qt.session_state import n_points
+from nlsq.gui_qt.session_state import (
+    MULTISTART_WORKFLOWS,
+    n_points,
+)
 from nlsq.gui_qt.theme import StatusPainter
 
 if TYPE_CHECKING:
@@ -605,7 +608,7 @@ class ExportPage(QWidget):
         extra.append(
             f"    max_nfev={min(state.max_function_evals, state.max_iterations + 1)},"
         )
-        if (workflow in ("auto_global", "hpc") or multistart) and state.n_starts > 0:
+        if (workflow in MULTISTART_WORKFLOWS or multistart) and state.n_starts > 0:
             if multistart:
                 extra.append("    multistart=True,")
             extra += [
@@ -616,7 +619,7 @@ class ExportPage(QWidget):
             ]
             # same condition as the GUI fit (_global_search_kwargs)
             if (
-                workflow in ("auto_global", "hpc")
+                workflow in MULTISTART_WORKFLOWS
                 and state.enable_checkpoints
                 and state.checkpoint_dir
             ):
@@ -844,7 +847,7 @@ class ExportPage(QWidget):
         multistart = has_p0 and state.n_starts > 0
         workflow = _resolve_workflow(selected, bounds_arr, [], multistart)
         multistart = (
-            multistart and selected in ("auto_global", "hpc") and workflow == "auto"
+            multistart and selected in MULTISTART_WORKFLOWS and workflow == "auto"
         )
 
         # Add fitting options

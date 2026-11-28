@@ -19,7 +19,11 @@ from nlsq.config import read_host
 from nlsq.core.least_squares import LeastSquares
 from nlsq.core.minpack import CurveFit
 from nlsq.core.minpack import fit as minpack_fit
-from nlsq.global_optimization import CMAESOptimizer, MultiStartOrchestrator
+from nlsq.global_optimization import (
+    CMAESConfig,
+    CMAESOptimizer,
+    MultiStartOrchestrator,
+)
 from nlsq.stability.fallback import FallbackOrchestrator
 from nlsq.streaming.adaptive_hybrid import AdaptiveHybridStreamingOptimizer
 from nlsq.streaming.exact_lm import exact_lm_fit
@@ -106,6 +110,9 @@ def _call(fn, v, **extra):
     )
 
 
+# one short run: these tests check dtypes and reads, not the search
+SHORT_CMA = CMAESConfig(max_generations=5, popsize=8, restart_strategy="none", seed=0)
+
 ALL = ("xdata", "ydata", "p0", "sigma", "lower", "upper", "data_mask", "x_scale")
 NO_SCALE = ALL[:-1]
 PLAIN = ALL[:-2]
@@ -122,7 +129,7 @@ ENTRIES = {
     "curve_fit_cmaes": (
         nlsq.curve_fit,
         NO_SCALE,
-        lambda v: _call(nlsq.curve_fit, v, method="cmaes"),
+        lambda v: _call(nlsq.curve_fit, v, method="cmaes", cmaes_config=SHORT_CMA),
     ),
     "curve_fit_hybrid": (
         nlsq.curve_fit,
@@ -235,7 +242,7 @@ ENTRIES = {
     "cmaes": (
         CMAESOptimizer.fit,
         NO_SCALE,
-        lambda v: _call(CMAESOptimizer().fit, v),
+        lambda v: _call(CMAESOptimizer(config=SHORT_CMA).fit, v),
     ),
     "hybrid": (
         AdaptiveHybridStreamingOptimizer.fit,

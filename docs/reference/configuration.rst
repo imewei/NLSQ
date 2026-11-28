@@ -39,8 +39,9 @@ write models that compute in float64, since one that casts to ``float32``
 can give slightly different parameters. The extra ``args`` and ``kwargs`` of
 ``LeastSquares.least_squares`` are passed on unchanged, and only when
 ``xdata`` and ``ydata`` are not both given; with data they are ignored with
-an ``OptimizeWarning``. Complex outputs are refused: stack the real and
-imaginary parts instead.
+an ``OptimizeWarning``. ``curve_fit``, ``CMAESOptimizer.fit`` and the
+hybrid streaming workflow reject ``args``. Complex outputs are refused:
+stack the real and imaginary parts instead.
 
 Environment Variables
 ----------------------

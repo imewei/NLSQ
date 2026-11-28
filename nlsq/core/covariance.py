@@ -1,6 +1,6 @@
 """Parameter covariance from a Jacobian (SVD) or from the normal matrix (eigh).
 
-Two bodies, moved unchanged from ``CurveFit._compute_covariance`` and
+Two bodies, originally ``CurveFit._compute_covariance`` and
 ``exact_lm.compute_covariance``. Their rank cutoffs deliberately differ and are NOT
 unified: ``eps * max(n_eff, p) * s0`` on the singular values of the column-equilibrated
 Jacobian versus
@@ -17,6 +17,7 @@ from __future__ import annotations
 import os
 import warnings
 from collections.abc import Callable
+from contextvars import ContextVar
 from typing import Any
 
 import jax
@@ -52,6 +53,11 @@ def _column_norms_host(J: np.ndarray) -> np.ndarray:
 COND_WARN = 1e4  # warn when sqrt(cond(H)), the cond(J) estimate, exceeds this
 # warnings point at the user's call site, whether exact_lm_fit or curve_fit_large was called
 _NLSQ_DIR = (os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + os.sep,)
+
+# multi-start filters its starts' warnings: it collects this one to repeat the winner's
+rank_warning_sink: ContextVar[list[str] | None] = ContextVar(
+    "nlsq_rank_warning_sink", default=None
+)
 
 
 # A rank-deficient pcov is rebuilt from r independent columns of J (pivoted QR of the
@@ -451,6 +457,8 @@ def pcov_from_jacobian(
         # Pseudo-inverse (SciPy-trf compatible) gives zero variance along the
         # null space, so unidentifiable parameters would read as known exactly.
         rank_msg = _rank_deficient_message(len(s), n_params)
+        if (sink := rank_warning_sink.get()) is not None:
+            sink.append(rank_msg)
         (_logger if logger is None else logger).warning(
             rank_msg, reason="rank_deficient"
         )

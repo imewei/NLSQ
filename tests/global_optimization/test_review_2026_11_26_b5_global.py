@@ -274,7 +274,13 @@ def test_cmaes_accepts_a_length_one_constant_model(chunk):
         np.full(x.size, 3.0),
         method="cmaes",
         bounds=([-10.0], [10.0]),
-        cmaes_config=CMAESConfig(max_generations=20, data_chunk_size=chunk),
+        cmaes_config=CMAESConfig(
+            max_generations=20,
+            popsize=8,
+            restart_strategy="none",
+            data_chunk_size=chunk,
+            seed=0,
+        ),
     )
     np.testing.assert_allclose(result.popt, [3.0], rtol=1e-6)
     assert result.success

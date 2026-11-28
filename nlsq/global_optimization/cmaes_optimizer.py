@@ -30,6 +30,7 @@ from nlsq.config import (
     x64_restored,
 )
 from nlsq.core._option_checks import warn_ignored_call_args
+from nlsq.core.covariance import _NLSQ_DIR
 from nlsq.global_optimization.bounds_transform import (
     compute_default_popsize,
     transform_from_bounds,
@@ -710,7 +711,15 @@ class CMAESOptimizer:
         Raises
         ------
         ValueError
-            If bounds are not provided (required for CMA-ES).
+            If bounds are not provided (required for CMA-ES), if ``args`` is passed,
+            or if ``loss``, a tolerance, ``max_nfev``, ``tr_solver`` or ``f_scale``
+            is invalid.
+
+        Warns
+        -----
+        OptimizeWarning
+            If the NLSQ refinement fails (the unrefined CMA-ES result is returned),
+            or if ``kwargs`` is passed while refinement is disabled.
 
         Notes
         -----
@@ -740,6 +749,10 @@ class CMAESOptimizer:
             read_host, (xdata, ydata, p0, sigma, bounds)
         )
         read_host_options(kwargs)
+        from nlsq.core.minpack import _check_optimizer_kwargs
+
+        # before the search: the refinement turns its own errors into a failed result
+        _check_optimizer_kwargs(kwargs)
         xdata = to_float64(xdata)
         ydata = to_float64(ydata)
         p0 = to_float64(p0)
@@ -957,7 +970,7 @@ class CMAESOptimizer:
                 result.get("success", getattr(refined, "success", True))
             )
         else:
-            warn_ignored_call_args(kwargs.get("args"), kwargs.get("kwargs"))
+            warn_ignored_call_args(None, kwargs.get("kwargs"))
             result = self._unrefined_result(
                 best_params, best_fitness, n_params, diagnostics
             )
@@ -1843,6 +1856,12 @@ class CMAESOptimizer:
             raise
         except Exception as e:
             logger.warning(f"NLSQ refinement failed: {e}. Using CMA-ES result.")
+            warnings.warn(
+                f"NLSQ refinement failed: {e}. Returning the unrefined CMA-ES "
+                "result; its covariance is not an estimate.",
+                OptimizeWarning,
+                skip_file_prefixes=_NLSQ_DIR,
+            )
             # Return the CMA-ES point, but flag the failure so callers do not
             # report an unrefined (rough-pcov) result as a converged fit.
             return {

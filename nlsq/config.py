@@ -50,6 +50,11 @@ def require_x64() -> None:
     NLSQ's computing entry points call this, so a ``jax.config.update`` made
     after ``import nlsq`` cannot make a fit run in float32.
 
+    Raises
+    ------
+    RuntimeError
+        If an active ``jax.enable_x64(False)`` context keeps 64-bit precision off.
+
     Warns
     -----
     UserWarning
@@ -746,6 +751,9 @@ class JAXConfig:
         ------
         ValueError
             If ``enable`` is False: 64-bit precision cannot be disabled.
+        RuntimeError
+            If an active ``jax.enable_x64(False)`` context keeps 64-bit precision
+            off.
         """
 
         if not enable:
@@ -788,6 +796,9 @@ class JAXConfig:
         ------
         ValueError
             If ``use_x64`` is False: 64-bit precision cannot be disabled.
+        RuntimeError
+            If an active ``jax.enable_x64(False)`` context keeps 64-bit precision
+            off.
 
         Examples
         --------
@@ -1001,6 +1012,8 @@ def enable_x64(enable: bool = True):
     ------
     ValueError
         If ``enable`` is False: 64-bit precision cannot be disabled.
+    RuntimeError
+        If an active ``jax.enable_x64(False)`` context keeps 64-bit precision off.
     """
     JAXConfig.enable_x64(enable)
 
@@ -1034,6 +1047,9 @@ def precision_context(use_x64: bool = True):
     ------
     ValueError
         On entering the block, if ``use_x64`` is False.
+    RuntimeError
+        On entering the block, if an active ``jax.enable_x64(False)`` context
+        keeps 64-bit precision off.
 
     Examples
     --------

@@ -64,6 +64,7 @@ from nlsq.config import (
 from nlsq.constants import DEFAULT_FTOL, DEFAULT_GTOL, DEFAULT_XTOL
 from nlsq.core._option_checks import (
     has_complex,
+    require_real,
     require_usable_tolerances,
     validate_f_scale,
     validate_max_nfev,
@@ -181,8 +182,7 @@ class _ImproperInputError(TypeError, ValueError):
 
 def _real_array(name: str, value: Any) -> np.ndarray:
     """``value`` as a float array; ``ValueError`` rather than dropping an imaginary part."""
-    if has_complex(value):
-        raise ValueError(f"`{name}` must be real.")
+    require_real(name, value)
     return np.asarray(value, dtype=float)
 
 

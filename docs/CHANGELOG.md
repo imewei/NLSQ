@@ -1,6 +1,10 @@
 # Documentation Changelog
 
 ## Unreleased
+- `reference/global_optimization` lists the warnings multi-start repeats for the winning start; `howto/advanced_api`
+  says the solver is dense and `jac_sparsity` is ignored; `Raises` sections for the `jax.enable_x64(False)` context
+  error; the model-registry docstring says `typing.Literal` is never waived; `reference/configuration` names the routes
+  that reject `args`.
 - `reference/configuration` and the `least_squares` docstring say that ignored `args`/`kwargs` now warn.
 - 64-bit precision is mandatory: `reference/configuration` says `NLSQ_DISABLE_X64` is ignored. The custom-model
   template warns that `typing.Literal` is rejected. Examples (script and notebook): the momentum-SGD parameters in

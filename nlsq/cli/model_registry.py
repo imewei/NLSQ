@@ -422,7 +422,8 @@ class ModelRegistry:
         function_name : str
             Function name (for error messages).
         is_trusted : bool
-            Whether to skip validation.
+            Whether to waive the security findings (``typing.Literal`` is never
+            waived).
         source : bytes, optional
             Exact file bytes to validate (the same bytes that get executed).
         strict : bool, default=False
@@ -431,7 +432,8 @@ class ModelRegistry:
         Raises
         ------
         ModelError
-            If security validation fails and not trusted.
+            If the file uses ``typing.Literal``, or if validation fails and the
+            file is not trusted.
         """
         validation_result = validate_model(
             path, trusted=is_trusted, source=source, strict=strict
@@ -473,7 +475,7 @@ class ModelRegistry:
                 },
                 suggestion=(
                     "Remove dangerous patterns, or set `trusted: true` in the "
-                    "YAML config's `model:` block to skip validation"
+                    "YAML config's `model:` block to waive the findings"
                     + (
                         " (strict allowlist mode is on: only the documented "
                         "module allowlist is permitted)"

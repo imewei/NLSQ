@@ -66,6 +66,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from nlsq.core._option_checks import warn_ignored_call_args
+from nlsq.core.covariance import _NLSQ_DIR, rank_warning_sink
 from nlsq.core.problem import finite_rows, rows_used_by_fit
 from nlsq.global_optimization.config import GlobalOptimizationConfig
 
@@ -360,13 +361,26 @@ def _install_defer_filter() -> None:
             lg.addFilter(_defer_filter)
 
 
-def _fit_start_quietly(buf: list[logging.LogRecord], *args: Any) -> tuple:
+def _replay_winner(records: list[logging.LogRecord], rank_warnings: list[str]) -> None:
+    """Re-log the winning start's deferred records and repeat its rank warning."""
+    for record in records:
+        record._nlsq_replay = True  # type: ignore[attr-defined]
+        logging.getLogger(record.name).handle(record)
+    for message in dict.fromkeys(rank_warnings):
+        warnings.warn(message, OptimizeWarning, skip_file_prefixes=_NLSQ_DIR)
+
+
+def _fit_start_quietly(
+    buf: list[logging.LogRecord], rank_warnings: list[str], *args: Any
+) -> tuple:
     ident = threading.get_ident()
     prev = _quiet_threads.get(ident)
     _quiet_threads[ident] = buf
+    token = rank_warning_sink.set(rank_warnings)
     try:
         return _fit_single_start(*args)
     finally:
+        rank_warning_sink.reset(token)
         if prev is None:
             _quiet_threads.pop(ident, None)
         else:
@@ -724,6 +738,7 @@ class MultiStartOrchestrator:
         # has fully joined. It is refcounted (not catch_warnings) so overlapping
         # multi-start calls from different user threads cannot leak the filter.
         start_logs: list[list[logging.LogRecord]] = [[] for _ in range(n_starts)]
+        rank_warnings: list[list[str]] = [[] for _ in range(n_starts)]
         _install_defer_filter()
         with _suppress_optimize_warning():
             if n_workers <= 1:
@@ -731,6 +746,7 @@ class MultiStartOrchestrator:
                 for i, p0 in enumerate(starting_points):
                     results[i] = _fit_start_quietly(
                         start_logs[i],
+                        rank_warnings[i],
                         f,
                         xdata,
                         ydata,
@@ -785,6 +801,7 @@ class MultiStartOrchestrator:
                             run_start,
                             i,
                             start_logs[i],
+                            rank_warnings[i],
                             f,
                             xdata,
                             ydata,
@@ -813,11 +830,11 @@ class MultiStartOrchestrator:
             "wall_time_sec": wall_time,
         }
 
-        # Re-log only the winner's deferred warnings (stable sort: first min wins).
+        # stable sort: first min wins
         best_i = min(range(n_starts), key=lambda i: _start_rank(results[i]))
-        for record in start_logs[best_i]:
-            record._nlsq_replay = True  # type: ignore[attr-defined]
-            logging.getLogger(record.name).handle(record)
+        # with no finite start the single-start fallback emits its own warnings
+        finite = np.isfinite(results[best_i][1])
+        _replay_winner(start_logs[best_i], rank_warnings[best_i] if finite else [])
 
         # Converged starts first, then by loss (ascending)
         results.sort(key=_start_rank)

@@ -82,9 +82,10 @@ Monitor optimization health and numerical stability.
 Sparse Jacobian Optimization
 ----------------------------
 
-NLSQ auto-detects Jacobian sparsity internally rather than accepting a
-user-supplied pattern -- ``curve_fit``'s ``jac_sparsity`` parameter is
-accepted for SciPy-compatibility but ignored (a ``UserWarning`` is raised).
+NLSQ always solves with a dense Jacobian: ``curve_fit``'s ``jac_sparsity``
+parameter is accepted for SciPy-compatibility but ignored (a ``UserWarning``
+is raised). For large problems NLSQ may measure Jacobian sparsity, but only
+reports it in the debug log.
 No sparse trust-region solver is implemented:
 ``tr_solver="sparse"`` warns and runs the dense exact solver, or the
 conjugate-gradient ``"lsmr"`` solver if the memory check rejects the dense one.

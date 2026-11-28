@@ -28,7 +28,10 @@ import jax.numpy as jnp
 import numpy as np
 
 from nlsq.common_scipy import EPS
-from nlsq.core._option_checks import has_complex
+from nlsq.core._option_checks import (
+    has_complex,
+    require_real,
+)
 from nlsq.core.least_squares import prepare_bounds
 from nlsq.utils.logging import NLSQLogger, get_logger
 from nlsq.utils.validators import InputValidator
@@ -274,10 +277,7 @@ def reject_complex_inputs(x: Any, y: Any, sigma: Any = None) -> None:
         If ``x``, ``y`` or ``sigma`` holds complex values.
     """
     for name, arr in (("xdata", x), ("ydata", y), ("sigma", sigma)):
-        if has_complex(arr):
-            raise ValueError(
-                f"`{name}` must be real-valued; complex input is not supported."
-            )
+        require_real(name, arr)
 
 
 def _real_weights(sigma: Any) -> np.ndarray | None:
