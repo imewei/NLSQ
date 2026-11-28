@@ -29,7 +29,14 @@ import psutil
 
 # Initialize JAX configuration through central config
 from nlsq.caching._closure_serial import closure_serial
-from nlsq.config import JAXConfig, require_x64, to_float64
+from nlsq.config import (
+    JAXConfig,
+    model_output,
+    read_host,
+    read_host_options,
+    require_x64,
+    to_float64,
+)
 from nlsq.core._option_checks import check_sigma_values
 from nlsq.core.covariance import _NLSQ_DIR
 
@@ -1134,6 +1141,9 @@ def _normalize_inputs(
     from nlsq.core.minpack import _bounds_as_tuple, _resolve_auto_p0
     from nlsq.core.problem import _is_auto_p0
 
+    # read each input once, here: a later conversion would run its __array__ again
+    xdata, ydata, p0, bounds = map(read_host, (xdata, ydata, p0, bounds))
+    read_host_options(kwargs)
     # array_like data: a tuple (x1, x2) is a (k, M) array
     if isinstance(xdata, (list, tuple)):
         xdata = np.asarray(xdata)
@@ -1703,6 +1713,7 @@ class LargeDatasetFitter:
                     f"  2. Doesn't use Python control flow that breaks JIT\n"
                     f"  3. Returns numeric array, not scalar or other type\n",
                 ) from e
+            output_test = model_output(output_test)  # a tuple or list is a result too
 
             # Validate return type - check if it's array-like (numpy or JAX)
             is_array = isinstance(output_test, np.ndarray) or (
@@ -2840,7 +2851,8 @@ class LargeDatasetFitter:
         """``2 *`` the cost the chunk fit minimises at ``popt``: the sum of squared
         (sigma-weighted) residuals, or its robust ``loss`` counterpart (what
         ``2 * res.cost`` gives on the reuse path, and what ``curve_fit`` scales pcov by)."""
-        r = np.asarray(y, dtype=float) - np.asarray(f(_scipy_x(x), *popt), dtype=float)
+        predicted = np.asarray(model_output(f(_scipy_x(x), *popt)))
+        r = np.asarray(y, dtype=float) - predicted
         if sigma is not None:
             r = r / np.asarray(sigma, dtype=float)
         if loss is None or (isinstance(loss, str) and loss == "linear"):

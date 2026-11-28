@@ -72,7 +72,10 @@ from collections.abc import Callable
 
 import numpy as np
 
-from nlsq.config import to_float64
+from nlsq.config import (
+    to_float64,
+    x64_restored,
+)
 from nlsq.utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -219,7 +222,8 @@ def estimate_initial_parameters(
     # Check if function has custom estimation method (for library functions)
     if hasattr(f, "estimate_p0"):
         try:
-            est = np.asarray(f.estimate_p0(xdata, ydata), dtype=np.float64)
+            with x64_restored():  # user code
+                est = np.asarray(f.estimate_p0(xdata, ydata), dtype=np.float64)
             if not np.isfinite(est).all():
                 raise ValueError("estimate_p0 returned non-finite values")
             return est

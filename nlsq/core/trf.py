@@ -104,6 +104,7 @@ References
 from __future__ import annotations
 
 import functools
+import inspect
 import math
 import threading
 import time
@@ -113,7 +114,13 @@ from collections.abc import Callable
 import numpy as np
 
 # Initialize JAX configuration through central config
-from nlsq.config import JAXConfig
+from nlsq.config import (
+    JAXConfig,
+    model_output,
+    require_x64,
+    to_float64,
+    x64_restored,
+)
 
 __jax_config = JAXConfig()
 import jax
@@ -347,13 +354,14 @@ class BoundsContext:
         BoundsContext
             Initialized bounds context.
         """
-        lb = jnp.asarray(lb)
-        ub = jnp.asarray(ub)
+        require_x64()
+        lb = to_float64(jnp.asarray(lb), integers=True)
+        ub = to_float64(jnp.asarray(ub), integers=True)
 
         if x_scale is None:
             x_scale = jnp.ones_like(lb)
         else:
-            x_scale = jnp.asarray(x_scale)
+            x_scale = to_float64(jnp.asarray(x_scale), integers=True)
 
         # Handle infinite bounds: when both are infinite the midpoint is 0;
         # when only one is infinite the offset is the finite bound.
@@ -488,6 +496,40 @@ def _saves_iteration_history(method: Callable[..., Any]) -> Callable[..., Any]:
                     history.clear()
                     history.extend(outer)
                     history.dropped = outer_dropped
+
+    return wrapper
+
+
+def _float64_callback(call: Callable[..., Any]) -> Callable[..., Any]:
+    """``call`` with its result as real float64."""
+
+    def wrapped(*args: Any, **kwargs: Any) -> Any:
+        return model_output(call(*args, **kwargs))
+
+    return wrapped
+
+
+def _in_float64(method: Callable[..., Any]) -> Callable[..., Any]:
+    """Bring the prepared state a solver is handed, and its callbacks, to float64."""
+    signature = inspect.signature(method)
+
+    @functools.wraps(method)
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        require_x64()
+        bound = signature.bind(*args, **kwargs)
+        state = bound.arguments
+        for name in ("fun", "jac", "loss_function"):
+            if state.get(name) is not None:
+                state[name] = _float64_callback(state[name])
+        for name in ("f", "J"):
+            state[name] = model_output(state[name])
+        for name in ("x0", "lb", "ub", "x_scale"):
+            state[name] = to_float64(state[name], integers=True)
+        # handed on to user code, which may index with integer data
+        for name in ("xdata", "ydata", "transform"):
+            state[name] = to_float64(state[name])
+        with x64_restored():  # the drivers call the user's model
+            return method(*bound.args, **bound.kwargs)
 
     return wrapper
 
@@ -2007,6 +2049,7 @@ class TrustRegionReflective(TrustRegionJITFunctions):
             all_times={} if all_times is None else all_times,
         )
 
+    @_in_float64
     def trf_no_bounds(
         self,
         fun: Callable[..., Any],
@@ -2369,6 +2412,7 @@ class TrustRegionReflective(TrustRegionJITFunctions):
             ),
         )
 
+    @_in_float64
     def trf_bounds(
         self,
         fun: Callable[..., Any],
@@ -2784,6 +2828,10 @@ class TrustRegionReflective(TrustRegionJITFunctions):
         predicted_reduction : float
             Predicted reduction in the cost function.
         """
+        x, J_h, diag_h, g_h, p, p_h, d, Delta, lb, ub, theta = to_float64(
+            (x, J_h, diag_h, g_h, p, p_h, d, Delta, lb, ub, theta), integers=True
+        )
+        lb_jnp, ub_jnp = to_float64((lb_jnp, ub_jnp), integers=True)
         if lb_jnp is not None and ub_jnp is not None:
             _in_bounds = in_bounds_jax(x + p, lb_jnp, ub_jnp)
         else:

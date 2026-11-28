@@ -374,8 +374,8 @@ class MemoryManager:
         algorithm : str
             Algorithm name ('trf', 'lm', 'dogbox')
         dtype : jnp.dtype, optional
-            Data type for computations (default: jnp.float64).
-            Element size is ``np.dtype(dtype).itemsize`` (float32: 4, float64: 8).
+            Element type used only to size the estimate (default: jnp.float64).
+            Element size is ``np.dtype(dtype).itemsize``.
         bounded : bool, optional
             Estimate the bounded trust-region layout (default False). Callers
             with finite bounds must pass True; ``'dogbox'`` is always bounded.
@@ -387,9 +387,8 @@ class MemoryManager:
 
         Notes
         -----
-        Memory requirements scale linearly with precision:
-        - float32: 4 bytes per element (50% memory savings)
-        - float64: 8 bytes per element (default, higher precision)
+        NLSQ fits compute in float64 (8 bytes per element). Passing a narrower
+        ``dtype`` changes this estimate only, not how a fit runs.
 
         ``'lm'`` is an alias that runs the same trust-region solver as
         ``'trf'`` and shares its estimate. The unbounded TRF step

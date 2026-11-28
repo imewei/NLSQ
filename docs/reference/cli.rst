@@ -289,14 +289,17 @@ categories include:
 * network modules (``socket``, ``urllib``, ``http``, ``requests`` ...);
 * unsafe deserialisation (``pickle``, ``yaml.unsafe_load``,
   ``pandas.read_pickle``, ``numpy.load`` with ``allow_pickle``);
-* file writes (``open`` in a write mode, ``numpy.save*``, ``tofile`` ...).
+* file writes (``open`` in a write mode, ``numpy.save*``, ``tofile`` ...);
+* ``typing.Literal`` (imports, aliases, attribute access, quoted annotations),
+  and the ``typing`` module used as a value (write ``typing.<name>``;
+  ``t = typing`` is rejected). ``trusted: true`` does not lift this rule.
 
 The validator is a **denylist, not a sandbox**. It reduces accidental and
 casual abuse but cannot prove an arbitrary file is safe, so only run custom
 model files you wrote or fully trust.
 
-A file that is rejected, but that you trust, can bypass the scan with the
-``trusted`` key in the workflow configuration:
+A file that is rejected, but that you trust, can have the safety findings waived
+with the ``trusted`` key in the workflow configuration:
 
 .. code-block:: yaml
 
@@ -304,12 +307,14 @@ A file that is rejected, but that you trust, can bypass the scan with the
      type: "custom"
      path: "my_model.py"
      function: "my_model"
-     trusted: true   # must be a YAML boolean; skips the security scan
+     trusted: true   # must be a YAML boolean; waives the safety findings
 
-With ``trusted: true`` the file runs with the full privileges of the user
-running ``nlsq``, with no static checks. Use it only for models you authored or
-have reviewed line by line, never for files received from others. A quoted
-value such as ``"false"`` is rejected rather than treated as a boolean.
+With ``trusted: true`` the file is still scanned and the findings are logged, but
+only the ``typing.Literal`` rule can stop it from loading (path and file checks
+apply as usual). It runs with the full privileges of the user running ``nlsq``,
+so use it only for models you authored or have reviewed line by line, never for
+files received from others. A quoted value such as ``"false"`` is rejected rather
+than treated as a boolean.
 
 Strict allowlist mode (opt-in)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

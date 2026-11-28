@@ -22,6 +22,10 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from nlsq.config import (
+    require_x64,
+    to_float64,
+)
 from nlsq.utils.safe_serialize import SafeSerializationError, safe_dumps, safe_loads
 
 if TYPE_CHECKING:
@@ -140,7 +144,7 @@ def serialize_evosax_state(
         "generation_counter": int(state.generation_counter),
     }
     for name in _EVOSAX_ARRAY_FIELDS:
-        out[name] = np.asarray(getattr(state, name))
+        out[name] = np.asarray(to_float64(getattr(state, name)))
     return out
 
 
@@ -168,6 +172,7 @@ def deserialize_evosax_state(
         replaced by the values in ``d``.
     """
 
+    require_x64()
     replacements: dict[str, Any] = {
         name: jnp.asarray(d[name]) for name in _EVOSAX_ARRAY_FIELDS
     }
@@ -429,6 +434,7 @@ class HPCCheckpointManager:
             backup exists; the backup's own error propagates unchanged. A backup
             from a different problem raises ``CheckpointFingerprintMismatch``.
         """
+        require_x64()  # or the restored state is silently float32
         path = Path(path)
         bak_path = self.bak_path(path)
 

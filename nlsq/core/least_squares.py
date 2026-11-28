@@ -25,7 +25,11 @@ from warnings import warn
 import numpy as np
 
 # Initialize JAX configuration through central config
-from nlsq.config import JAXConfig
+from nlsq.config import (
+    JAXConfig,
+    model_output,
+    x64_restored,
+)
 
 __jax_config = JAXConfig()
 import jax
@@ -52,7 +56,11 @@ except ImportError:  # pragma: no cover
 from nlsq.caching.memory_manager import get_memory_manager
 from nlsq.caching.unified_cache import get_global_cache
 from nlsq.common_scipy import EPS, in_bounds, make_strictly_feasible
-from nlsq.config import require_x64, to_float64
+from nlsq.config import (
+    read_host,
+    require_x64,
+    to_float64,
+)
 from nlsq.constants import DEFAULT_FTOL, DEFAULT_GTOL, DEFAULT_XTOL
 from nlsq.core._option_checks import (
     has_complex,
@@ -375,7 +383,7 @@ class AutoDiffJacobian:
             """
             xdata, ydata, data_mask, atransform = all_args[:4]
             args = jnp.array(all_args[4:])
-            return func(args, xdata, ydata, data_mask, atransform)
+            return model_output(func(args, xdata, ydata, data_mask, atransform))
 
         @jit
         def jac_func(
@@ -393,7 +401,8 @@ class AutoDiffJacobian:
             """
 
             fixed_args = [xdata, ydata, data_mask, atransform]
-            all_args = [*fixed_args, *args]
+            # reverse mode returns derivatives in the precision of `args`
+            all_args = [*fixed_args, *to_float64(args, integers=True)]
             jac_result = jac_func_ad(wrap_func, argnums=arg_list)(*all_args)
             return jnp.array(jac_result)
 
@@ -1222,7 +1231,7 @@ class LeastSquares:
                 )
 
             def wrap_func(fargs, xdata, ydata, data_mask, atransform):
-                residuals = jnp.atleast_1d(fun(fargs, *args, **kwargs))
+                residuals = jnp.atleast_1d(model_output(fun(fargs, *args, **kwargs)))
                 if data_mask is not None:
                     if data_mask.shape != residuals.shape:
                         raise ValueError("Data mask doesn't match residual shape.")
@@ -1247,7 +1256,8 @@ class LeastSquares:
                 jac_callable = jac
 
                 def wrap_jac(fargs, xdata, ydata, data_mask, atransform):
-                    J = jnp.atleast_2d(jac_callable(fargs, *args, **kwargs))
+                    J = model_output(jac_callable(fargs, *args, **kwargs))
+                    J = jnp.atleast_2d(J)
                     if data_mask is not None:
                         J = jnp.where(data_mask[:, None], J, 0.0)
                     return J
@@ -1787,9 +1797,12 @@ class LeastSquares:
             as a ``RuntimeWarning`` and the fit continues.
             If None (default), no callback is invoked.
         args : tuple, optional
-            Additional arguments for objective function.
+            Extra positional arguments for ``fun`` and ``jac``, passed on
+            unchanged (their precision is not converted). Used only when ``xdata``
+            and ``ydata`` are not both given; with data they are silently ignored.
         kwargs : dict, optional
-            Additional optimization parameters.
+            Extra keyword arguments for ``fun`` and ``jac``, with the same rules
+            as ``args``.
         prepared_bounds : tuple[np.ndarray, np.ndarray] or None, optional
             Pre-prepared bounds as (lb, ub). If provided, skips prepare_bounds call.
             This optimization avoids redundant bounds preparation when caller has
@@ -1824,6 +1837,13 @@ class LeastSquares:
             ``ValueError``.
         """
         require_x64()
+        # read each input once, here: a later conversion would run its __array__ again
+        x0, bounds, prepared_bounds, x_scale, f_scale = map(
+            read_host, (x0, bounds, prepared_bounds, x_scale, f_scale)
+        )
+        xdata, ydata, data_mask, transform = map(
+            read_host, (xdata, ydata, data_mask, transform)
+        )
         # Step 1: Initialize parameters and validate options
         if kwargs is None:
             kwargs = {}
@@ -2033,16 +2053,17 @@ class LeastSquares:
 
         # Step 5: Evaluate initial residuals and Jacobian
         initial_times: list[float] | None = [] if timeit else None
-        f0, J0 = self._evaluate_initial_residuals_and_jacobian(
-            rfunc,
-            jac_func,
-            x0,
-            xdata,
-            ydata,
-            data_mask,
-            transform,
-            initial_times=initial_times,
-        )
+        with x64_restored():  # runs the user model
+            f0, J0 = self._evaluate_initial_residuals_and_jacobian(
+                rfunc,
+                jac_func,
+                x0,
+                xdata,
+                ydata,
+                data_mask,
+                transform,
+                initial_times=initial_times,
+            )
 
         m = f0.size
 
@@ -2147,40 +2168,41 @@ class LeastSquares:
         rfunc, jac_func = self._create_stable_wrappers(rfunc, jac_func)
 
         # Step 11: Run TRF optimization
-        result = self._run_trf_optimization(
-            rfunc,
-            jac_func,
-            xdata,
-            ydata,
-            data_mask,
-            transform,
-            x0,
-            f0,
-            J0,
-            lb,
-            ub,
-            ftol,
-            xtol,
-            gtol,
-            max_nfev,
-            f_scale,
-            x_scale,
-            loss_function,
-            tr_options,
-            verbose,
-            timeit,
-            tr_solver,
-            method,
-            loss,
-            n,
-            m,
-            initial_cost,
-            # x0 evaluation times join the timeit profile (consumed by trf())
-            {**timeout_kwargs, "initial_times": tuple(initial_times)}
-            if initial_times
-            else timeout_kwargs,
-            callback,
-        )
+        with x64_restored():  # runs the user model
+            result = self._run_trf_optimization(
+                rfunc,
+                jac_func,
+                xdata,
+                ydata,
+                data_mask,
+                transform,
+                x0,
+                f0,
+                J0,
+                lb,
+                ub,
+                ftol,
+                xtol,
+                gtol,
+                max_nfev,
+                f_scale,
+                x_scale,
+                loss_function,
+                tr_options,
+                verbose,
+                timeit,
+                tr_solver,
+                method,
+                loss,
+                n,
+                m,
+                initial_cost,
+                # x0 evaluation times join the timeit profile (consumed by trf())
+                {**timeout_kwargs, "initial_times": tuple(initial_times)}
+                if initial_times
+                else timeout_kwargs,
+                callback,
+            )
 
         # Step 12: Process optimization result
         result = self._process_optimization_result(result, initial_cost, verbose)
@@ -2332,7 +2354,9 @@ class LeastSquares:
             # JAX 0.8.0+ handles tuple unpacking efficiently without TracerArrayConversionError
             # This replaces the previous 100-line if-elif chain (Optimization #2)
             # See: OPTIMIZATION_QUICK_REFERENCE.md for performance analysis
-            func_eval = func(_safe_coords(xdata, data_mask), *args) - ydata
+            func_eval = (
+                model_output(func(_safe_coords(xdata, data_mask), *args)) - ydata
+            )
             return jnp.where(data_mask, func_eval, 0)
 
         # need to define a separate function for each of the different
@@ -2367,7 +2391,9 @@ class LeastSquares:
             matrix are used."""
             # OPT-11: Inlined masked_residual_func for XLA fusion optimization
             # XLA can better fuse operations when they're in the same JIT scope
-            func_eval = func(_safe_coords(xdata, data_mask), *args) - ydata
+            func_eval = (
+                model_output(func(_safe_coords(xdata, data_mask), *args)) - ydata
+            )
             # Zero the weight of excluded rows too: reverse-mode AD otherwise
             # propagates 0 * inf from a masked row with sigma == 0 (weight inf).
             weight = jnp.where(data_mask, atransform, 0)
@@ -2384,7 +2410,9 @@ class LeastSquares:
             """The residual function when there is a 2D uncertainty transform,
             that is when the full covariance matrix is given."""
             # OPT-11: Inlined masked_residual_func for XLA fusion optimization
-            func_eval = func(_safe_coords(xdata, data_mask), *args) - ydata
+            func_eval = (
+                model_output(func(_safe_coords(xdata, data_mask), *args)) - ydata
+            )
             masked_residual = jnp.where(data_mask, func_eval, 0)
             return jax_solve_triangular(atransform, masked_residual, lower=True)
 
@@ -2459,7 +2487,7 @@ class LeastSquares:
                 # For more parameters, use a more generic approach
                 args_list = [args[i] for i in range(args.size)]
                 jac_fwd = jac(coords, *args_list)
-            return jnp.array(jac_fwd)
+            return model_output(jnp.array(jac_fwd))
 
         @jit
         def masked_jac(

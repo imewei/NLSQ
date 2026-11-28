@@ -24,6 +24,8 @@ from typing import Any
 
 import numpy as np
 
+from nlsq.config import require_x64
+
 __all__ = [
     "BoundsInference",
     "infer_bounds",
@@ -286,6 +288,7 @@ def infer_bounds(
 
     >>> bounds = infer_bounds(x, y, p0, enforce_positivity=False)
     """
+    require_x64()
     inference = BoundsInference(
         xdata,
         ydata,

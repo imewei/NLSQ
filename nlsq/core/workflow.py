@@ -271,7 +271,8 @@ class MemoryBudget:
         n_features : int, default=1
             Number of features in x_data (dimensions).
         dtype_bytes : int, default=8
-            Bytes per element (8 for float64, 4 for float32).
+            Bytes per element used to size the estimate. NLSQ fits compute in
+            float64 (8); another value changes only the estimate.
         safety_factor : float | None, default=None
             Memory safety factor (0.75 means use 75% of available). If None,
             use the configured ``MemoryConfig.safety_factor``, else 0.75.

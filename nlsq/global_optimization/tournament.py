@@ -62,7 +62,13 @@ from typing import Any
 import jax.numpy as jnp
 import numpy as np
 
-from nlsq.config import require_x64, to_float64
+from nlsq.config import (
+    ComplexOutputError,
+    model_output,
+    require_x64,
+    to_float64,
+    x64_restored,
+)
 from nlsq.global_optimization.config import GlobalOptimizationConfig
 from nlsq.utils.logging import get_logger
 
@@ -329,7 +335,8 @@ class TournamentSelector:
         # that saw none must neither eliminate (all losses tie) nor be consumed.
         while batches_this_round < self.config.batches_per_round:
             try:
-                batch = next(data_batch_iterator)
+                with x64_restored():  # user code
+                    batch = next(data_batch_iterator)
             except StopIteration:
                 if batches_this_round == 0:
                     raise  # No observations at all: the round is not consumed
@@ -338,7 +345,8 @@ class TournamentSelector:
             n_rows, n_obs = self._count_observations(batch)
             if n_obs == 0:  # nothing to score: every candidate would tie
                 continue
-            batch_losses = self._evaluate_candidates_on_batch(*batch, model)
+            with x64_restored():  # runs the user model
+                batch_losses = self._evaluate_candidates_on_batch(*batch, model)
 
             # Accumulate losses for survivors. A failed batch carries loss=inf,
             # which is accumulated (not skipped) so a candidate that fails on
@@ -414,7 +422,8 @@ class TournamentSelector:
         n_batches = 0
         while n_batches < self.config.batches_per_round:
             try:
-                batch = next(data_batch_iterator)
+                with x64_restored():  # user code
+                    batch = next(data_batch_iterator)
             except StopIteration:
                 break
 
@@ -422,7 +431,8 @@ class TournamentSelector:
             if n_obs == 0:  # such batches do not count toward batches_per_round
                 continue
             n_batches += 1
-            batch_losses = self._evaluate_candidates_on_batch(*batch, model)
+            with x64_restored():  # runs the user model
+                batch_losses = self._evaluate_candidates_on_batch(*batch, model)
 
             # Failed batches carry loss=inf and are accumulated, not skipped.
             sums += batch_losses * n_rows
@@ -503,7 +513,7 @@ class TournamentSelector:
 
             try:
                 params = self.candidates[i]
-                predictions = jnp.asarray(model(x_jax, *params), dtype=jnp.float64)
+                predictions = jnp.asarray(model_output(model(x_jax, *params)))
                 if predictions.shape not in (y_jax.shape, (), (1,)):
                     # Broadcasting (n, 1) against (n,) would score an (n, n) matrix.
                     raise _OutputShapeError(
@@ -527,7 +537,7 @@ class TournamentSelector:
                     self.numerical_failures += 1
                     self.logger.debug(f"Candidate {i}: Non-finite loss {loss}")
 
-            except _OutputShapeError:
+            except (_OutputShapeError, ComplexOutputError):
                 raise
             except Exception as e:
                 self.numerical_failures += 1
@@ -730,7 +740,9 @@ class TournamentSelector:
 
         # Restore state
         selector.survival_mask = checkpoint["survival_mask"].copy()
-        selector.cumulative_losses = checkpoint["cumulative_losses"].copy()
+        selector.cumulative_losses = np.asarray(
+            checkpoint["cumulative_losses"], dtype=float
+        ).copy()
         selector.evaluation_counts = checkpoint["evaluation_counts"].copy()
         selector.loss_sums = np.asarray(checkpoint["loss_sums"], dtype=float).copy()
         selector.obs_counts = np.asarray(checkpoint["obs_counts"], dtype=float).copy()

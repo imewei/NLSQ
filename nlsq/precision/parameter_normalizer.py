@@ -19,7 +19,7 @@ from collections.abc import Callable
 
 import jax.numpy as jnp
 
-from nlsq.config import require_x64, to_float64
+from nlsq.config import model_output, require_x64, to_float64
 
 __all__ = ["NormalizedModelWrapper", "ParameterNormalizer"]
 
@@ -478,4 +478,4 @@ class NormalizedModelWrapper:
 
         # Call original model with denormalized parameters
         # Unpack parameters for model function
-        return self.model_fn(x, *original_params)
+        return model_output(self.model_fn(x, *original_params))

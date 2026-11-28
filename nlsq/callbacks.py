@@ -18,6 +18,8 @@ from typing import Any
 
 import numpy as np
 
+from nlsq.config import x64_restored
+
 __all__ = [
     "CallbackBase",
     "CallbackChain",
@@ -35,6 +37,7 @@ class StopOptimization(Exception):
 _CALLBACK_ARGS = ("iteration", "cost", "params", "info")
 
 
+@x64_restored()  # user code: it may switch 64-bit precision off
 def call_user_callback(
     callback: Callable[..., Any],
     iteration: int,
@@ -72,7 +75,8 @@ def call_user_callback(
     -------
     object
         Whatever ``callback`` returns. Exceptions raised by the callback
-        propagate.
+        propagate. ``jax_enable_x64`` is switched back on if the callback turned
+        it off.
     """
     passthrough = False
     try:

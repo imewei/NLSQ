@@ -8,7 +8,7 @@ from collections.abc import Callable
 
 import numpy as np
 
-from nlsq.config import JAXConfig
+from nlsq.config import JAXConfig, require_x64
 
 _jax_config = JAXConfig()
 
@@ -663,6 +663,7 @@ def auto_select_algorithm(
     recommendations : dict
         Algorithm recommendations
     """
+    require_x64()
     analysis = _algorithm_selector.analyze_problem(
         f,
         xdata,

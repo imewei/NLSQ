@@ -44,6 +44,7 @@ from nlsq.cli.model_validation import (
     DangerousPatternVisitor,
     strict_models_enabled,
 )
+from nlsq.config import x64_restored
 
 # Global registry instance for caching
 _registry: ModelRegistry | None = None
@@ -285,7 +286,8 @@ def get_model_info(model: Callable) -> dict[str, Any]:
     if has_var_positional and hasattr(model, "estimate_p0"):
         try:
             # Try with dummy data
-            p0 = model.estimate_p0([1, 2, 3], [1, 4, 9])
+            with x64_restored():  # user code
+                p0 = model.estimate_p0([1, 2, 3], [1, 4, 9])
             param_names = [f"c{i}" for i in range(len(p0))]
         except Exception:
             pass
@@ -598,7 +600,8 @@ def _execute_code_safely(code: str, namespace: dict[str, Any]) -> None:
     sys.modules["_custom_model_temp"] = module
     try:
         # Intentional: runs the exact string the caller already validated.
-        exec(compile(code, "<custom_model>", "exec"), module.__dict__)  # nosec B102
+        with x64_restored():  # user code
+            exec(compile(code, "<custom_model>", "exec"), module.__dict__)  # nosec B102
 
         # Copy module contents to namespace
         for name in dir(module):

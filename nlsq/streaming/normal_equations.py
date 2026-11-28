@@ -21,7 +21,14 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from nlsq.config import JAXConfig
+from nlsq.config import (
+    JAXConfig,
+    model_output,
+    read_host,
+    read_slice,
+    require_x64,
+    x64_restored,
+)
 from nlsq.core._option_checks import has_complex
 
 _jax_config = JAXConfig()  # enables jax_enable_x64, as every nlsq module does
@@ -159,7 +166,9 @@ def make_chunk_stats(
     """
 
     def jac(f: Callable[[jax.Array], jax.Array], theta: jax.Array, x: jax.Array) -> Any:
-        return jax.jacfwd(f)(theta) if jacobian is None else jacobian(theta, x)
+        if jacobian is None:
+            return jax.jacfwd(f)(theta)
+        return model_output(jacobian(theta, x))
 
     if weighted:
         # separate kernel: the unweighted one below stays free of any per-row weight
@@ -168,7 +177,7 @@ def make_chunk_stats(
             theta: jax.Array, x: jax.Array, y: jax.Array, s: jax.Array, mask: jax.Array
         ) -> tuple[jax.Array, jax.Array, jax.Array]:
             def f(q: jax.Array) -> jax.Array:
-                return model(x, *q)
+                return model_output(model(x, *q))
 
             w = jnp.abs(s)
             fv = f(theta)
@@ -185,7 +194,7 @@ def make_chunk_stats(
         theta: jax.Array, x: jax.Array, y: jax.Array, mask: jax.Array
     ) -> tuple[jax.Array, jax.Array, jax.Array]:
         def f(q: jax.Array) -> jax.Array:
-            return model(x, *q)
+            return model_output(model(x, *q))
 
         fv = f(theta)
         r = jnp.where(mask, y - fv, 0.0)
@@ -226,8 +235,8 @@ def make_chunk_jacobian(
 
     def jac(theta: jax.Array, x: jax.Array) -> Any:
         if jacobian is not None:
-            return jacobian(theta, x)
-        return jax.jacfwd(lambda q: model(x, *q))(theta)
+            return model_output(jacobian(theta, x))
+        return jax.jacfwd(lambda q: model_output(model(x, *q)))(theta)
 
     if weighted:
 
@@ -255,7 +264,9 @@ def _block(a: Any, s: int, e: int, name: str = "xdata") -> Any:
     Callers keep ``e <= len(a)``: a strict array-like may raise on a slice past the end.
     A 0-d ``a`` (scalar sigma) is returned whole, never broadcast to ``e - s`` rows.
     """
-    return _as64(a if _is_scalar(a) else a[s:e], name)
+    if not _is_scalar(a):
+        a = read_slice(a, slice(s, e))
+    return _as64(a, name)
 
 
 def _is_scalar(a: Any) -> bool:
@@ -377,10 +388,14 @@ def as_real_p0(p0: Any) -> np.ndarray:
 
 def _as64(a: Any, name: str) -> Any:
     """Float64 block: on device for a JAX array, else a host array (a view if float64)."""
-    _require_real(a, name)
-    if isinstance(a, jax.Array):
-        return jnp.asarray(a, dtype=jnp.float64)
-    return np.asarray(a, dtype=np.float64)
+    if type(a) is np.ndarray and a.dtype == np.float64:  # once per block: no user code
+        return a
+    a = read_host(a)  # once: the checks and the cast below work on the array
+    with x64_restored():  # an object array runs user code when it is converted
+        _require_real(a, name)
+        if isinstance(a, jax.Array):
+            return jnp.asarray(a, dtype=jnp.float64)
+        return np.asarray(a, dtype=np.float64)
 
 
 def is_chunk_factory(
@@ -427,6 +442,12 @@ def closing_on_error(source: Any) -> Iterator[None]:
         raise
 
 
+def _next_block(items: Iterator[Any]) -> Any:
+    """The next block of a user chunk factory, or ``_END``."""
+    with x64_restored():  # user code
+        return next(items, _END)
+
+
 class FactorySource:
     """A replayable chunk factory ``factory(chunk) -> Iterator[(x, y) | (x, y, sigma)]``
     as a :func:`run_pass` source.
@@ -452,17 +473,18 @@ class FactorySource:
         self.factory, self.chunk, self.n = factory, chunk, n
         self._from_n_points = n is not None
         self.passes = 0
-        self._pending: Iterator[Any] | None = iter(factory(chunk))
+        with x64_restored():  # user code
+            self._pending: Iterator[Any] | None = iter(factory(chunk))
         self._active: Iterator[Any] | None = None  # the pass being read, if any
         with closing_on_error(self):  # the caller never gets a half-built source
-            first = next(self._pending, _END)
+            first = _next_block(self._pending)
             if first is _END:
                 raise ValueError("chunk factory yielded no blocks")
             self.weighted = isinstance(first, tuple) and len(first) == 3
             self._head: list[tuple[Any, ...]] = [self._check(first, keep=True)]
             seen = self._head[0][0].shape[0]
             while seen < 2:  # a 1-point probe cannot see a non-pointwise model
-                item = next(self._pending, _END)
+                item = _next_block(self._pending)
                 if item is _END:  # < 2 points in all: the fit raises after pass 1
                     break
                 self._head.append(self._check(item, keep=True))
@@ -483,7 +505,8 @@ class FactorySource:
         """
         for it in (self._pending, self._active):
             if it is not None and hasattr(it, "close"):
-                it.close()
+                with x64_restored():  # user code
+                    it.close()
         self._pending = self._active = None
 
     def _check(self, item: Any, keep: bool = False) -> tuple[Any, ...]:
@@ -537,7 +560,8 @@ class FactorySource:
             if the pass yields a different number of points from ``n``.
         """
         if self._pending is None:
-            items: Iterator[Any] = iter(self.factory(self.chunk))
+            with x64_restored():  # user code
+                items: Iterator[Any] = iter(self.factory(self.chunk))
             head: list[tuple[Any, ...]] = []
         else:  # pass 1, opened at construction: replay the probed blocks first
             items, head, self._pending = self._pending, self._head, None
@@ -550,7 +574,7 @@ class FactorySource:
             if head:
                 parts = head.pop(0)
             else:
-                item = next(items, _END)
+                item = _next_block(items)
                 if item is _END:
                     self.close()  # before the next factory call opens another one
                     break
@@ -636,6 +660,7 @@ def run_pass(
         If the source yields no blocks. A ``ValueError`` from the source is
         propagated (see :func:`iter_blocks` and :meth:`FactorySource.blocks`).
     """
+    require_x64()
     th = jnp.asarray(theta, dtype=jnp.float64)
     acc: tuple[jax.Array, ...] | None = None
     finite = s_fin = s_nz = jnp.asarray(True)
@@ -729,9 +754,11 @@ class NormalEquations:
         tuple of jax.Array
             ``(F, g, H)`` as in :func:`make_chunk_stats`.
         """
+        require_x64()
+        theta, x, y = _as64(theta, "theta"), _as64(x, "xdata"), _as64(y, "ydata")
         if sigma is None:
             return self._stats(theta, x, y, mask)
-        return self._stats(theta, x, y, sigma, mask)
+        return self._stats(theta, x, y, _as64(sigma, "sigma"), mask)
 
     def accumulate(
         self,

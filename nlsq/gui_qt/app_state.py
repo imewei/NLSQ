@@ -110,6 +110,12 @@ class AppState(QObject):
         file_name : str, optional
             Source file name.
         """
+        # float64 arrays are kept as they are (pages compare identity); narrow
+        # ones are widened; complex ones are left for validation to reject
+        xdata, ydata, sigma = (
+            a if a is None or np.iscomplexobj(a) else np.asarray(a, dtype=float)
+            for a in (xdata, ydata, sigma)
+        )
         self._state.xdata = xdata
         self._state.ydata = ydata
         self._state.sigma = sigma

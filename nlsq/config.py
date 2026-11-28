@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import contextvars
 import copy
 import dataclasses
@@ -66,6 +67,114 @@ def require_x64() -> None:
         )
 
 
+@contextlib.contextmanager
+def x64_restored():
+    """Switch 64-bit precision back on when a block that runs user code ends.
+
+    Use as a context manager or a decorator around a call into user code, or
+    around a public entry point that makes such calls.
+
+    Yields
+    ------
+    None
+
+    Notes
+    -----
+    A normal exit behaves like :func:`require_x64`. When the block raises, the
+    flag is switched back on and the block's own exception propagates: the
+    restoration warning or error never replaces it.
+    """
+    try:
+        yield
+    except BaseException:
+        with contextlib.suppress(Exception):
+            require_x64()
+        raise
+    require_x64()
+
+
+def read_host(value):
+    """Read a user array-like into NumPy and keep 64-bit precision on.
+
+    Every public fit entry point passes each array argument through this once,
+    before anything else reads it.
+
+    Parameters
+    ----------
+    value : Any
+        Anything passed to a fit.
+
+    Returns
+    -------
+    Any
+        ``np.asarray(value)`` when reading ``value`` runs its own ``__array__``.
+        A tuple or list (a bounds pair, coordinate arrays) has its items read one
+        at a time. Anything else is returned unchanged: NumPy and JAX values,
+        numbers, ``None``, JAX pytrees (a model may need their structure) and
+        values that only convert to an object array.
+    """
+    if type(value) in (tuple, list):
+        # a long list of numbers has nothing to read: look at its types, not its items
+        if {t.__module__ for t in set(map(type, value))} <= {"builtins", "numpy"}:
+            return value
+        items = [_read_one(v) for v in value]
+        if all(a is b for a, b in zip(items, value, strict=True)):
+            return value
+        return type(value)(items)
+    return _read_one(value)
+
+
+def _read_one(value):
+    import jax  # imported lazily, as elsewhere in this module
+
+    if (
+        not hasattr(value, "__array__")
+        or isinstance(value, (np.ndarray, np.generic, jax.Array))
+        or not jax.tree_util.all_leaves([value])
+    ):
+        return value
+    with x64_restored():  # user code
+        array = np.asarray(value)
+    # e.g. a nullable column: leave it to the conversion that asks for a dtype
+    return value if array.dtype == object else array
+
+
+def read_slice(source, key):
+    """One block of a lazy source, read like any other input.
+
+    Parameters
+    ----------
+    source : Any
+        A sliceable source (``np.memmap``, HDF5, Zarr, or a user object).
+    key : Any
+        Index or slice.
+
+    Returns
+    -------
+    Any
+        :func:`read_host` of ``source[key]``: slicing and converting the result are
+        both user code, so each gets its own guard.
+    """
+    if type(source) is np.ndarray:  # slicing it runs no user code
+        return source[key]
+    with x64_restored():  # user code
+        block = source[key]
+    return read_host(block)
+
+
+def read_host_options(options: dict) -> None:
+    """Apply :func:`read_host` to the array arguments held in ``options``, in place.
+
+    Parameters
+    ----------
+    options : dict
+        Keyword arguments of a fit call.
+    """
+    for name in ("p0", "sigma", "bounds", "data_mask", "x_scale"):
+        if name in options:
+            options[name] = read_host(options[name])
+
+
 def to_float64(tree, *, integers: bool = False):
     """Widen the float16 and float32 arrays in ``tree`` to float64.
 
@@ -88,6 +197,8 @@ def to_float64(tree, *, integers: bool = False):
     import jax.numpy as jnp
 
     require_x64()  # without the flag, astype(float64) silently stays float32
+    if _is_float64_leaf(tree):  # the usual case: skip the tree walk
+        return tree
 
     def widen(leaf):
         dtype = getattr(leaf, "dtype", None)
@@ -104,6 +215,58 @@ def to_float64(tree, *, integers: bool = False):
         return leaf.astype(np.float64) if narrow else leaf
 
     return jax.tree_util.tree_map(widen, tree)
+
+
+class ComplexOutputError(ValueError):
+    """A model, Jacobian or loss returned complex values."""
+
+
+def _is_float64_leaf(value) -> bool:
+    """A float64 value that JAX treats as a leaf, so it holds no narrower arrays."""
+    if getattr(value, "dtype", None) != np.float64:
+        return False
+    import jax
+
+    return jax.tree_util.all_leaves([value])
+
+
+def model_output(value):
+    """What a user's model, Jacobian or loss returned, as real float64.
+
+    Every NLSQ use of a user function's result goes through this, so that NLSQ's
+    own arithmetic is float64 whatever the function computed in. Rounding that
+    already happened inside the function stays.
+
+    Parameters
+    ----------
+    value : Any
+        The returned array, or a list or tuple of columns or scalars.
+
+    Returns
+    -------
+    Any
+        The value in float64 (traced values included).
+
+    Raises
+    ------
+    ValueError
+        If the value is complex.
+    """
+    if isinstance(value, (list, tuple)):
+        import jax.numpy as jnp
+
+        require_x64()  # before jnp.asarray, which would round a list to float32
+        value = jnp.asarray(value)
+    if _is_float64_leaf(value):  # the usual case, once per model evaluation
+        return value
+    dtype = getattr(value, "dtype", None)
+    if isinstance(value, complex) or (dtype is not None and dtype.kind == "c"):
+        raise ComplexOutputError(
+            "the model, Jacobian or loss returned complex values; NLSQ fits real "
+            "residuals. Stack the real and imaginary parts instead, e.g. "
+            "jnp.concatenate([r.real, r.imag])."
+        )
+    return to_float64(value, integers=True)
 
 
 def _is_positive_count(value) -> bool:

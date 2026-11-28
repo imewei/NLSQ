@@ -55,7 +55,11 @@ from typing import Any, ClassVar, Protocol, runtime_checkable
 
 import numpy as np
 
-from nlsq.config import require_x64, to_float64
+from nlsq.config import (
+    require_x64,
+    to_float64,
+    x64_restored,
+)
 from nlsq.diagnostics.types import (
     IssueCategory,
     IssueSeverity,
@@ -424,12 +428,13 @@ def run_plugins(
         start_time = time.perf_counter()
 
         try:
-            result = plugin.analyze(
-                jacobian=jacobian,
-                parameters=parameters,
-                residuals=residuals,
-                **context,
-            )
+            with x64_restored():  # user code
+                result = plugin.analyze(
+                    jacobian=jacobian,
+                    parameters=parameters,
+                    residuals=residuals,
+                    **context,
+                )
 
             elapsed_ms = (time.perf_counter() - start_time) * 1000
 

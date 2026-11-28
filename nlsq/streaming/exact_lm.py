@@ -27,7 +27,13 @@ import jax.numpy as jnp
 import numpy as np
 from scipy.optimize import lsq_linear
 
-from nlsq.config import JAXConfig, require_x64
+from nlsq.config import (
+    JAXConfig,
+    model_output,
+    read_host,
+    require_x64,
+    x64_restored,
+)
 from nlsq.core._option_checks import (
     coerce_absolute_sigma,
     is_integral_count,
@@ -587,6 +593,7 @@ def check_model_contract(
         broadcasting a constant), or gives different values on a half batch or
         the reversed batch.
     """
+    require_x64()
     m = len(x_chunk)
     # the real fit passes JAX float64 arrays/tracers: probe with the same types
     th = [jnp.asarray(t, dtype=jnp.float64) for t in theta]
@@ -596,11 +603,10 @@ def check_model_contract(
     # three np.allclose passes cost ~0.2 s per fit on GPU
     def f(xs: Any) -> jax.Array:
         try:
-            out = jnp.asarray(model(xs, *th), dtype=jnp.float64)
+            out = jnp.asarray(model(xs, *th))
             # a constant (scalar or broadcastable) output is pointwise, as in curve_fit
             if jnp.broadcast_shapes(out.shape, (len(xs),)) == (len(xs),):
                 out = jnp.broadcast_to(out, (len(xs),))
-            return out
         except (TypeError, ValueError) as err:  # e.g. a captured per-point array
             raise ValueError(
                 "model is not pointwise over the sample axis, or it raised on the "
@@ -609,6 +615,7 @@ def check_model_contract(
                 "way: fix it first); use strategy=Chunked() for a non-pointwise "
                 f"model. Probe failed with: {type(err).__name__}: {err}"
             ) from err
+        return model_output(out)
 
     full = f(x_chunk)
     bad = ValueError(
@@ -867,6 +874,7 @@ def tsqr_r_factor(
         If ``n`` is given and the pass saw a different number of points, or a
         factory source yields a different count from its expected ``n``.
     """
+    require_x64()
     th = jnp.asarray(theta, dtype=jnp.float64)
     if (
         jac is None
@@ -1127,6 +1135,8 @@ def exact_lm_fit(  # noqa: C901 - ported LM loop kept intact from the prototype
         raise ValueError(f"LAM0 must satisfy 0 < LAM0 <= {LAMBDA_MAX:g}")
     ftol, xtol, gtol = _check_tolerances(ftol, xtol, gtol)
     absolute_sigma = coerce_absolute_sigma(absolute_sigma)
+    # read once; x, y and sigma may be lazy sources, read block by block later
+    p0, bounds = map(read_host, (p0, bounds))
     p0_arr = as_real_p0(p0)
     if p0_arr.ndim != 1 or not np.isfinite(p0_arr).all():
         raise ValueError(f"p0 must be a finite 1-D parameter vector, got {p0!r}")
@@ -1143,10 +1153,10 @@ def exact_lm_fit(  # noqa: C901 - ported LM loop kept intact from the prototype
         )
     else:
         # lists and tuples have no .shape; array-likes (ndarray, JAX, memmap, ...) are never copied
-        x = x if hasattr(x, "shape") else np.asarray(x)
-        y = y if hasattr(y, "shape") else np.asarray(y)
+        x = x if hasattr(x, "shape") else np.asarray(read_host(x))
+        y = y if hasattr(y, "shape") else np.asarray(read_host(y))
         if sigma is not None and not hasattr(sigma, "shape"):
-            sigma = np.asarray(sigma)
+            sigma = np.asarray(read_host(sigma))
         n, p, lo, hi = _check_inputs(x, y, p0, sigma, bounds, n_points)
         chunk = derive_chunk_size(n, p, memory_limit_gb, chunk_size)
     max_nfev = validate_max_nfev(max_nfev)
@@ -1154,14 +1164,15 @@ def exact_lm_fit(  # noqa: C901 - ported LM loop kept intact from the prototype
         max_nfev = 100 * p
 
     def evaluate(theta: np.ndarray, nfev: int, first: bool = False) -> PassStats:
-        st = run_pass(
-            stats,
-            theta,
-            source,
-            chunk,
-            check_finite=first and check_finite,
-            check_sigma=first,
-        )
+        with x64_restored():  # runs the user model
+            st = run_pass(
+                stats,
+                theta,
+                source,
+                chunk,
+                check_finite=first and check_finite,
+                check_sigma=first,
+            )
         if (
             not factory and st.n_seen != n
         ):  # factory sources verify their count per pass
@@ -1175,7 +1186,8 @@ def exact_lm_fit(  # noqa: C901 - ported LM loop kept intact from the prototype
 
     theta = np.clip(p0_arr, lo, hi)
     source, weighted = _open_source(x, y, sigma, chunk, p, memory_limit_gb, n)
-    with closing_on_error(source):  # pass 1 is already open for a factory
+    # x64_restored: both blocks run the user model
+    with x64_restored(), closing_on_error(source):  # pass 1 is already open
         if isinstance(source, FactorySource):
             check_model_contract(model, theta, source.first_x)
         else:

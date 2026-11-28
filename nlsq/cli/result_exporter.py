@@ -434,10 +434,10 @@ class ResultExporter:
                 # don't silently produce a NaN r_squared outside the warning path.
                 ydata = result.get("ydata")
                 if ydata is not None:
-                    y = np.asarray(ydata)
+                    y = np.asarray(ydata, dtype=float)  # float32 sums overflow
                     ss_res = np.sum(residuals**2)
                     ss_tot = np.sum((y - np.mean(y)) ** 2)
-                    if ss_tot > 0:
+                    if np.isfinite(ss_tot) and ss_tot > 0:
                         statistics["r_squared"] = float(1 - ss_res / ss_tot)
 
         # Copy any existing statistics

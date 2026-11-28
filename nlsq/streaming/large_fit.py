@@ -16,6 +16,7 @@ from typing import Any, Literal
 
 import numpy as np
 
+from nlsq.config import read_host, read_host_options, read_slice
 from nlsq.core._option_checks import coerce_absolute_sigma
 from nlsq.streaming.specs import (
     Auto,
@@ -77,9 +78,9 @@ def _reject_output_flags(opts: Mapping[str, Any]) -> None:
 def _all_finite(a: Any, block: int = 1_000_000) -> bool:
     """``np.isfinite(a).all()``, reading a 1-D (or scalar) sliceable source by blocks."""
     if not getattr(a, "shape", None):
-        return bool(np.isfinite(np.asarray(a)).all())
+        return bool(np.isfinite(np.asarray(read_host(a))).all())
     return all(
-        bool(np.isfinite(np.asarray(a[s : s + block])).all())
+        bool(np.isfinite(np.asarray(read_slice(a, slice(s, s + block)))).all())
         for s in range(0, a.shape[0], block)
     )
 
@@ -96,8 +97,8 @@ def _validated_sources(
     A sliceable source (h5py, zarr, memmap) is not read whole before the strategy is
     known: only the exact path streams its sources; every other path gets arrays.
     """
-    xdata = xdata if hasattr(xdata, "shape") else np.asarray(xdata)
-    ydata = ydata if hasattr(ydata, "shape") else np.asarray(ydata)
+    xdata = xdata if hasattr(xdata, "shape") else np.asarray(read_host(xdata))
+    ydata = ydata if hasattr(ydata, "shape") else np.asarray(read_host(ydata))
 
     # Check for edge cases (scipy convention: 2-D xdata is (k, M), points on last axis)
     x_shape, y_shape = tuple(xdata.shape), tuple(ydata.shape)
@@ -116,7 +117,7 @@ def _validated_sources(
     if n_x < 2:
         raise ValueError(f"Need at least 2 data points for fitting, got {n_x}.")
     if not (isinstance(strategy, Auto) and isinstance(strategy.resolve(n_x), Exact)):
-        xdata, ydata = np.asarray(xdata), np.asarray(ydata)
+        xdata, ydata = (np.asarray(read_host(a)) for a in (xdata, ydata))
     return xdata, ydata, n_x
 
 
@@ -215,6 +216,14 @@ def fit_with_strategy(
     """
     from nlsq.core.minpack import _bounds_as_tuple
 
+    # read the arrays every route holds in memory; x, y and sigma may be lazy
+    # sources, which only the exact route can stream
+    p0, bounds = map(read_host, (p0, bounds))
+    read_host_options(kwargs)
+    # nothing to stream without a shape: read such a source now, once
+    xdata, ydata, sigma = (
+        a if hasattr(a, "shape") else read_host(a) for a in (xdata, ydata, sigma)
+    )
     bounds = _bounds_as_tuple(bounds)  # scipy.optimize.Bounds -> (lb, ub)
     common: dict[str, Any] = {
         "sigma": sigma,
@@ -255,7 +264,9 @@ def fit_with_strategy(
         options = {**getattr(chunked, "options", {}), **kwargs}  # e.g. data_mask
         weights = sigma
         if not isinstance(resolved, Exact) and sigma is not None:
-            weights = np.asarray(sigma)  # these paths read everything anyway
+            # these paths read everything anyway
+            sigma = common["sigma"] = read_host(sigma)
+            weights = np.asarray(sigma)
         p0 = _estimated_p0(p0, f, xdata, ydata, weights, options)
 
     if isinstance(strategy, Hybrid):
@@ -317,6 +328,8 @@ def fit_with_strategy(
             warnings.warn(msg, UserWarning, stacklevel=3)
             _logger.info(msg)
             strategy = auto.chunked
+    # no route below streams its sources
+    xdata, ydata, common["sigma"] = map(read_host, (xdata, ydata, common["sigma"]))
     if isinstance(strategy, InMemory):
         return _fit_in_memory(
             strategy,
@@ -540,7 +553,8 @@ def _exact_ineligible(
         memory_limit_gb if chunk_size is None else None,
         chunk_size,
     )
-    probe = np.asarray(xdata[: min(n_points, _PROBE_POINTS, max(chunk, 2))])
+    head = slice(min(n_points, _PROBE_POINTS, max(chunk, 2)))
+    probe = np.asarray(read_slice(xdata, head))
     reject_complex_inputs(probe, None)  # before the model sees it
     try:
         check_model_contract(f, p0_arr, probe)

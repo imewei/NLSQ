@@ -75,8 +75,8 @@ Common Pitfalls
 3. Creating side effects (printing, file I/O) in model functions
 4. Using mutable default arguments
 5. Forgetting that division by zero returns inf, not error
-6. Using typing.Literal: model validation rejects it. Annotate with a plain
-   type such as str or int
+6. Using typing.Literal: model validation rejects it, even with
+   ``trusted: true``. Annotate with a plain type such as str or int
 """
 
 # =============================================================================

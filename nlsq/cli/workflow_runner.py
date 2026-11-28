@@ -36,6 +36,7 @@ from nlsq.cli.errors import (
 )
 from nlsq.cli.model_registry import ModelRegistry, _describe_range, fit_param_range
 from nlsq.cli.result_exporter import ResultExporter
+from nlsq.config import x64_restored
 from nlsq.core._option_checks import coerce_absolute_sigma
 from nlsq.core.problem import rows_used_by_fit
 
@@ -457,7 +458,8 @@ class WorkflowRunner:
             if hasattr(model, "estimate_p0"):
                 try:
                     # zero-weight (sigma=inf) rows must not steer the start
-                    p0 = model.estimate_p0(*rows_used_by_fit(xdata, ydata, sigma))
+                    with x64_restored():  # user code
+                        p0 = model.estimate_p0(*rows_used_by_fit(xdata, ydata, sigma))
                     if p0 is not None:
                         p0 = np.asarray(p0)
                 except Exception as e:
@@ -519,7 +521,8 @@ class WorkflowRunner:
             # Use model's default bounds if no bounds specified (not for
             # method='lm', which cannot handle bounds)
             try:
-                model_bounds = model.bounds()
+                with x64_restored():  # user code
+                    model_bounds = model.bounds()
                 if model_bounds:
                     bounds = (np.asarray(model_bounds[0]), np.asarray(model_bounds[1]))
                     logger.info(

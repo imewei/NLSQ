@@ -67,7 +67,13 @@ if TYPE_CHECKING:
     from nlsq.streaming.large_dataset import LDMemoryConfig
 
 # Initialize JAX configuration through central config
-from nlsq.config import JAXConfig
+from nlsq.config import (
+    JAXConfig,
+    model_output,
+    read_host,
+    read_host_options,
+    x64_restored,
+)
 
 _jax_config = JAXConfig()
 
@@ -386,6 +392,9 @@ def fit(  # noqa: C901
     from nlsq.core.workflow import MemoryBudgetSelector
 
     # Convert data to arrays for size calculations
+    # read each input once: a later conversion would run its __array__ again
+    xdata, ydata, p0, sigma, bounds = map(read_host, (xdata, ydata, p0, sigma, bounds))
+    read_host_options(kwargs)
     xdata_arr = np.asarray(xdata)
     ydata_arr = np.asarray(ydata)
     n_points = len(ydata_arr)
@@ -412,15 +421,16 @@ def fit(  # noqa: C901
             try:
                 # Use estimator to get p0 and count
                 # We reuse this p0 to avoid re-estimation overhead later
-                estimated_p0_val = f.estimate_p0(
-                    *rows_used_by_fit(
-                        xdata_arr,
-                        ydata_arr,
-                        sigma,
-                        kwargs.get("data_mask"),
-                        kwargs.get("nan_policy"),
+                with x64_restored():  # user code
+                    estimated_p0_val = f.estimate_p0(
+                        *rows_used_by_fit(
+                            xdata_arr,
+                            ydata_arr,
+                            sigma,
+                            kwargs.get("data_mask"),
+                            kwargs.get("nan_policy"),
+                        )
                     )
-                )
                 # Convert to list/array to check length safely
                 p0_temp = np.atleast_1d(estimated_p0_val)
                 n_params = len(p0_temp)
@@ -2481,7 +2491,7 @@ def _residuals_in_chunks(
     for lo in range(0, len(y), chunk):
         xc = x[..., lo : lo + chunk]
         out[lo : lo + chunk] = (
-            np.asarray(f(jnp.asarray(xc), *popt)) - y[lo : lo + chunk]
+            np.asarray(model_output(f(jnp.asarray(xc), *popt))) - y[lo : lo + chunk]
         )
     return out
 
@@ -2972,7 +2982,8 @@ def _apply_output_flags(
         x_fit = result.get("xdata")
         mask = kwargs.get("data_mask")
         use_full = mask is not None or x_fit is None
-        feval = np.asarray(f(jnp.asarray(xdata if use_full else x_fit), *popt))
+        x_eval = jnp.asarray(xdata if use_full else x_fit)
+        feval = np.asarray(model_output(f(x_eval, *popt)))
         # a scalar or (1,) model output is broadcast over the rows, as in CurveFit
         if feval.shape in ((), (1,)):
             y_fit = result.get("ydata")
@@ -3698,6 +3709,9 @@ def curve_fit(
     # scipy.optimize.Bounds -> (lb, ub) once, so every route (TRF, CMA-ES,
     # multistart, streaming) sees the tuple form.
     _normalize_bounds_kwarg(kwargs)
+    # read each input once, here: a later conversion would run its __array__ again
+    xdata, ydata = map(read_host, (xdata, ydata))
+    read_host_options(kwargs)
     reject_all_zero_weight(
         kwargs.get("sigma", args[1] if len(args) > 1 else None),
         kwargs.get("data_mask"),
@@ -4998,7 +5012,7 @@ class CurveFit:
             return
         # Evaluate once at popt (outside JIT). Padding rows (EPS coordinates) and
         # masked rows are not data, so f(EPS) of e.g. a/x must not trigger it.
-        fabs = jnp.abs(f(jnp_xdata, *popt))
+        fabs = jnp.abs(model_output(f(jnp_xdata, *popt)))
         if data_mask is not None and fabs.shape == np.shape(data_mask):
             fabs = jnp.where(jnp.asarray(data_mask, dtype=bool), fabs, 0.0)
         fmax = float(jnp.max(fabs))
@@ -5166,7 +5180,7 @@ class CurveFit:
                 original_f = f
 
                 def stable_f(x, *params) -> jnp.ndarray:
-                    result = original_f(x, *params)
+                    result = model_output(original_f(x, *params))
                     max_val = jnp.max(jnp.abs(result))
                     result = jnp.where(
                         max_val > _OVERFLOW_CLIP_BOUND,
@@ -5545,6 +5559,11 @@ class CurveFit:
         >>> plt.show()
         """
         require_x64()
+        # read each input once, here: a later conversion would run its __array__ again
+        xdata, ydata, p0, sigma, bounds, data_mask = map(
+            read_host, (xdata, ydata, p0, sigma, bounds, data_mask)
+        )
+        read_host_options(kwargs)
         absolute_sigma = coerce_absolute_sigma(absolute_sigma)
 
         # Check for hybrid_streaming method early and delegate
@@ -5717,7 +5736,7 @@ class CurveFit:
 
         if return_eval:
             _record_attempt(res)
-            feval = f(jnp_xdata, *popt)
+            feval = model_output(f(jnp_xdata, *popt))
             # the optimizer broadcasts a scalar model output over the observations
             feval = np.array(np.broadcast_to(np.asarray(feval), np.shape(ydata)))
             if none_mask:

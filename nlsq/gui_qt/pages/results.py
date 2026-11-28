@@ -626,6 +626,7 @@ class ResultsPage(QWidget):
             return
 
         # Compute residuals
+        ydata = np.asarray(ydata, dtype=float)  # float32 sums overflow
         residuals = ydata - y_fit
 
         # R² (coefficient of determination)
@@ -737,6 +738,7 @@ class ResultsPage(QWidget):
             x_dense, y_dense = xdata[order], y_fit[order]
 
         # Compute residuals
+        ydata = np.asarray(ydata, dtype=float)  # float32 sums overflow
         residuals = ydata - y_fit
 
         # Confidence band from the result (the library's domain-aware delta

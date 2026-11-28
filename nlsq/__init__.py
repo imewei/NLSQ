@@ -139,7 +139,11 @@ from nlsq.callbacks import (
 
 _dbg("callbacks imported")
 
-from nlsq.config import require_x64
+from nlsq.config import (
+    read_host,
+    read_host_options,
+    require_x64,
+)
 from nlsq.core import functions
 from nlsq.core.least_squares import LeastSquares
 from nlsq.core.minpack import CurveFit, curve_fit
@@ -1239,6 +1243,9 @@ def curve_fit_large(
     >>> # Chunk failures now appear in myapp's logs
     """
     require_x64()
+    # x, y and sigma may be lazy sources: the routes read those
+    p0, bounds = map(read_host, (p0, bounds))
+    read_host_options(kwargs)
     # Reject removed sampling parameters
     removed_params = {"enable_sampling", "sampling_threshold", "max_sampled_size"}
     for param in removed_params:

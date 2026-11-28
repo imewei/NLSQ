@@ -988,11 +988,15 @@ class ExportPage(QWidget):
             if state.xdata is not None and state.ydata is not None and popt is not None:
                 y_fit = self._compute_y_fit()
                 if y_fit is not None:
-                    ydata = np.asarray(state.ydata)
+                    ydata = np.asarray(state.ydata, dtype=float)
                     residuals = ydata - np.asarray(y_fit)
                     ss_res = float(np.sum(residuals**2))
                     ss_tot = float(np.sum((ydata - np.mean(ydata)) ** 2))
-                    r_squared = 1.0 - (ss_res / ss_tot) if ss_tot > 0 else float("nan")
+                    r_squared = (
+                        1.0 - (ss_res / ss_tot)
+                        if np.isfinite(ss_tot) and ss_tot > 0
+                        else float("nan")
+                    )
                     rmse = float(np.sqrt(np.mean(residuals**2)))
 
                     # json.dumps emits non-standard NaN/Infinity tokens for

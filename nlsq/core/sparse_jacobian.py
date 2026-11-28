@@ -14,7 +14,7 @@ import jax.numpy as jnp
 import numpy as np
 from scipy.sparse import coo_matrix, csr_matrix, issparse
 
-from nlsq.config import require_x64, to_float64
+from nlsq.config import model_output, require_x64, to_float64
 from nlsq.constants import FINITE_DIFF_REL_STEP
 from nlsq.core._option_checks import has_complex
 from nlsq.utils.logging import get_logger
@@ -68,7 +68,9 @@ def _autodiff_jacobian(
     """
     try:
         J = np.asarray(
-            jax.jacfwd(lambda p: jnp.asarray(func(xdata, *p)))(jnp.asarray(x0))
+            jax.jacfwd(lambda p: model_output(jnp.asarray(func(xdata, *p))))(
+                jnp.asarray(x0)
+            )
         )
     except Exception:  # untraceable model
         return None
@@ -220,7 +222,7 @@ class SparseJacobianComputer:
 
         # Use finite differences to detect sparsity
         eps = FINITE_DIFF_REL_STEP
-        f0 = np.atleast_1d(np.asarray(func(xdata_sliced, *x0)))
+        f0 = np.atleast_1d(np.asarray(model_output(func(xdata_sliced, *x0))))
         if not np.all(np.isfinite(f0)):
             raise ValueError(
                 "model output at x0 is not finite (NaN/inf); sparsity cannot be "
@@ -253,7 +255,7 @@ class SparseJacobianComputer:
             # jnp in the model to classify such a column exactly.
             step = eps * max(1.0, abs(float(x0[i])))
             x_perturb = jnp.asarray(x0).at[i].add(step)
-            f_perturb = np.asarray(func(xdata_sliced, *x_perturb))
+            f_perturb = np.asarray(model_output(func(xdata_sliced, *x_perturb)))
             if not np.all(np.isfinite(f_perturb)):
                 raise ValueError(
                     f"model output is not finite (NaN/inf) after perturbing "
@@ -392,7 +394,9 @@ class SparseJacobianComputer:
 
             # Compute Jacobian for chunk (assuming jac_func returns dense)
             if callable(jac_func):
-                J_chunk = jac_func(x_jax, x_chunk, y_chunk, mask_chunk, None)
+                J_chunk = model_output(
+                    jac_func(x_jax, x_chunk, y_chunk, mask_chunk, None)
+                )
             else:
                 # Fallback to finite differences if no jac_func
                 if func is None:
@@ -514,7 +518,7 @@ class SparseJacobianComputer:
         # Base function evaluation
         # Difference the model outputs directly: subtracting a large ``ydata``
         # first would round away the (small) change in the model.
-        f0 = np.asarray(func(xdata, *x))
+        f0 = np.asarray(model_output(func(xdata, *x)))
         _reject_complex("model output", f0)
         if f0.shape != (n_data,):
             raise ValueError(
@@ -528,7 +532,7 @@ class SparseJacobianComputer:
             step = eps * max(1.0, abs(float(x[j])))
             x_perturb = jnp.asarray(x).at[j].add(step)
 
-            f_perturb = np.asarray(func(xdata, *x_perturb))
+            f_perturb = np.asarray(model_output(func(xdata, *x_perturb)))
 
             J[:, j] = np.where(data_mask, (f_perturb - f0) / step, 0)
 

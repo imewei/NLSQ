@@ -47,8 +47,32 @@ import jax.numpy as jnp
 import numpy as np
 
 from nlsq.caching._closure_serial import closure_serial as _closure_serial
+from nlsq.config import require_x64
 
 logger = logging.getLogger(__name__)
+
+
+def _in_x64(jitted: Callable) -> Callable:
+    """``jitted`` behind a guard that switches 64-bit precision on before each call."""
+
+    def guard(method: Callable) -> Callable:
+        def guarded(*args, **kwargs):
+            require_x64()
+            return method(*args, **kwargs)
+
+        return wraps(method)(guarded)
+
+    outer = guard(jitted)
+    for name in ("lower", "trace", "eval_shape", "clear_cache", "_cache_size"):
+        if hasattr(jitted, name):  # keep the jit object's own interface
+            attr = getattr(jitted, name)
+            # the first three trace the function, in the precision then in force
+            setattr(
+                outer,
+                name,
+                guard(attr) if name in ("lower", "trace", "eval_shape") else attr,
+            )
+    return outer
 
 
 class UnifiedCache:
@@ -347,6 +371,7 @@ class UnifiedCache:
         compiled_func : Callable
             JIT-compiled function (from cache or newly compiled)
         """
+        require_x64()
         # Generate cache key (pure computation, no shared state)
         cache_key = self._generate_cache_key(
             func, args, kwargs, static_argnums, donate_argnums, func_hash
@@ -382,10 +407,12 @@ class UnifiedCache:
             def jit_target(*args, **kwargs):
                 return func(*args, **kwargs)
 
-        compiled_func = jax.jit(
-            jit_target,
-            static_argnums=static_argnums,
-            donate_argnums=donate_argnums,
+        compiled_func = _in_x64(
+            jax.jit(
+                jit_target,
+                static_argnums=static_argnums,
+                donate_argnums=donate_argnums,
+            )
         )
         compile_time_ms = (time.time() - start_time) * 1000
 

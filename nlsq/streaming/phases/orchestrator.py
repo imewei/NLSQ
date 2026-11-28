@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 import jax.numpy as jnp
 
+from nlsq.config import require_x64
 from nlsq.streaming.phases.gauss_newton import reject_complex
 from nlsq.utils.logging import get_logger
 
@@ -122,6 +123,7 @@ class PhaseOrchestrator:
         normalized_bounds : tuple of array_like or None
             Parameter bounds in normalized space.
         """
+        require_x64()
         from nlsq.streaming.phases.gauss_newton import GaussNewtonPhase
         from nlsq.streaming.phases.warmup import WarmupPhase
 
@@ -180,6 +182,7 @@ class PhaseOrchestrator:
         if verbose >= 1:
             _logger.info("Phase 0: Setup and validation")
 
+        require_x64()
         x_data, y_data = data_source
         reject_complex(xdata=x_data, ydata=y_data, p0=initial_params)
         x_data = jnp.asarray(x_data, dtype=jnp.float64)

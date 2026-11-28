@@ -35,14 +35,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `OptimizationDiagnostics`, `GradientMonitor` costs and `normalize_p0_bounds` work in float64 too (`bfloat16` data
   included; float32 cost histories overflowed and reported false stagnation, and unsigned integer costs wrapped
   around). The stability guard's rank, eigenvalue-clamp and zero-spread tolerances still follow the precision the
-  input arrived in, because widening adds no information. Not converted: `args`/`kwargs` passed to a model; a model
-  that casts to float32 itself stays that precise.
-- **Custom model files** (breaking): `typing.Literal` is rejected with a message that names it: imports, import
-  aliases, attribute access, quoted and postponed annotations, type aliases (`type`, `TypeAlias`, `TypeAliasType`),
-  type-variable bounds and constraints, `typing_extensions`, and a typing module rebound by plain assignment
-  (`t = typing`). A class or name called `Literal` that the file defines itself, and the word in `Annotated` metadata,
-  are allowed. Non-string forms such as `Literal[1, 2]` loaded before; string forms were rejected as a "dangerous
-  string annotation". `trusted: true` still skips validation.
+  input arrived in, because widening adds no information. Not converted: the extra `args` and `kwargs` of
+  `LeastSquares.least_squares`. They reach `fun` and `jac` unchanged, and only when `xdata` and `ydata` are not both
+  given; with data they are silently ignored (`curve_fit` rejects `args`).
+- **Model, Jacobian and loss outputs are computed in float64** (breaking): what a model, Jacobian, residual function
+  or loss returns is widened to float64 before NLSQ uses it. A `float32`-returning residual made a direct
+  `LeastSquares.least_squares` call and `TrustRegionReflective` solve in float32, and a `float32` Jacobian did the
+  same to parts of `curve_fit`; with values near 1e20 the exact streaming solver raised and the hybrid solver returned
+  an infinite `pcov`. Complex output raises `ComplexOutputError` (a `ValueError`), whose message says to stack the
+  real and imaginary parts. The `TrustRegionReflective` drivers, `BoundsContext.from_bounds`, the hybrid phase
+  classes, the residual-weight setters, the chunked normal-equation helpers, the checkpoint loaders, `infer_bounds`,
+  `auto_select_algorithm`, `cached_jit` and `UnifiedCache.get_or_compile` functions (including the `lower`, `trace`
+  and `eval_shape` of the returned callable) now switch 64-bit precision back on like the other entry points. It is
+  also switched back on after user code returns or raises (callbacks, chunk factories and data iterators, diagnostic
+  plugins, `estimate_p0`, custom model files, model calls on results and in the GUI), after a large fit reads a block
+  of a lazy data source or chunk factory, and after the fit steps that run the model; fit entry points read each input
+  that converts itself (`__array__`) once, one at a time, switching the flag back on after each read; an exception
+  from that code is never replaced by the restore warning. Turning it off during a fit from a callback or a data
+  source made the fit fail with "cached model called with inputs ...". A data object whose conversion turned it off
+  made `curve_fit` round the data to float32, and could make the hybrid optimizer return a parameter outside its
+  bounds. Such an object now reaches the model of a direct `least_squares` call as a NumPy array. Reading an attribute
+  such as `shape` or `len`, scalar options given as array objects, the result and diagnostic helpers, and the
+  lower-level solver classes are not guarded this way. A model that turns it off inside its own body still makes the
+  fit fail, or, in the hybrid solver, compute partly in float32 with a warning. `chunk_stats`, `CurveFitResult.pcov`
+  (widened once, so in-place edits are kept), R² (results, JSON/CSV export, GUI), GUI session data and hybrid and
+  CMA-ES checkpoint writers now widen narrow floats; float32 observations could give a NaN R², or 1.0 in exported
+  files. Widening cannot restore digits already rounded away: a model or Jacobian that computes in float32 can give
+  slightly different parameters from a float64 one.
+- **Custom model files** (breaking): `typing.Literal` is rejected with a message that names it, including in files
+  loaded with `trusted: true`: imports, import aliases, attribute access (also `.Literal` on any imported module),
+  quoted and postponed annotations, type aliases (`type`, `TypeAlias`, `TypeAliasType`), type-variable bounds and
+  constraints, and `typing_extensions`. The typing module may only be used as `typing.<name>`: assigning, passing or
+  storing the module itself is rejected, also when another module re-exports it. A class or name called `Literal` that
+  the file defines itself, and the word in `Annotated` metadata, are allowed. Non-string forms such as `Literal[1, 2]`
+  loaded before; string forms were rejected as a "dangerous string annotation". `trusted: true` still waives every
+  other finding. This is a static check, not a sandbox: code that reaches `Literal` by dynamic means is not detected.
 - **Blank `data.columns`** (breaking for the command line): the desktop YAML import shows a warning that names the
   file and the fix, and loads nothing (it reported "data.columns must be a mapping, got None"). `nlsq fit` and
   `nlsq batch` now reject it with the same explanation, for every input format, whether it is empty or only

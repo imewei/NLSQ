@@ -35,7 +35,12 @@ import numpy as np
 import optax  # type: ignore[import-not-found]
 
 from nlsq.callbacks import StopOptimization, call_user_callback
-from nlsq.config import require_x64
+from nlsq.config import (
+    model_output,
+    read_host,
+    require_x64,
+    x64_restored,
+)
 from nlsq.core._option_checks import coerce_absolute_sigma
 from nlsq.core.covariance import pcov_from_normal, warn_not_estimated
 from nlsq.global_optimization.config import GlobalOptimizationConfig
@@ -482,7 +487,7 @@ class AdaptiveHybridStreamingOptimizer:
         if x_sample is None or not bool(jnp.any(zero)) or bool(jnp.all(zero)):
             return None
         try:
-            jac = jax.jacfwd(lambda p: model(x_sample, *p))(p0)
+            jac = jax.jacfwd(lambda p: model_output(model(x_sample, *p)))(p0)
             col = jnp.linalg.norm(jnp.reshape(jac, (-1, p0.shape[0])), axis=0)
         except Exception as exc:  # heuristic only; keep the scale-1 fallback
             _logger.debug(f"zero-p0 scale probe failed: {exc}")
@@ -756,7 +761,7 @@ class AdaptiveHybridStreamingOptimizer:
             # Differentiate the chunk model that the residuals use, so a model
             # that depends on the whole batch (e.g. subtracts mean(x)) is exact.
             def chunk_model(p):
-                return jnp.reshape(normalized_model(x_chunk, *p), (-1,))
+                return jnp.reshape(model_output(normalized_model(x_chunk, *p)), (-1,))
 
             return jax.jacfwd(chunk_model)(params)
 
@@ -820,7 +825,7 @@ class AdaptiveHybridStreamingOptimizer:
             cost : float
                 Sum of squared residuals for this chunk
             """
-            predictions = normalized_model(x_chunk, *params)
+            predictions = model_output(normalized_model(x_chunk, *params))
             residuals = y_chunk - predictions
             return jnp.sum(residuals**2)
 
@@ -858,7 +863,8 @@ class AdaptiveHybridStreamingOptimizer:
 
         def scan_cost(params, x_data, y_data, chunk_size):
             def chunk_ssr(x_chunk, y_chunk):
-                return jnp.sum((y_chunk - normalized_model(x_chunk, *params)) ** 2)
+                predictions = model_output(normalized_model(x_chunk, *params))
+                return jnp.sum((y_chunk - predictions) ** 2)
 
             def scan_body(total, start):
                 x_chunk = jax.lax.dynamic_slice_in_dim(x_data, start, chunk_size)
@@ -1008,7 +1014,7 @@ class AdaptiveHybridStreamingOptimizer:
                 chunk_cost = self._cost_fn_compiled(params, x_chunk, y_chunk)
             else:
                 # Fallback to inline computation
-                predictions = self.normalized_model(x_chunk, *params)
+                predictions = model_output(self.normalized_model(x_chunk, *params))
                 residuals = y_chunk - predictions
                 chunk_cost = float(jnp.sum(residuals**2))
 
@@ -2325,7 +2331,9 @@ class AdaptiveHybridStreamingOptimizer:
 
         # Fallback: inline compilation (for backwards compatibility)
         return jax.jacfwd(
-            lambda p: jnp.reshape(self.normalized_model(x_chunk, *p), (-1,))
+            lambda p: jnp.reshape(
+                model_output(self.normalized_model(x_chunk, *p)), (-1,)
+            )
         )(params)
 
     def _accumulate_jtj_jtr(
@@ -4601,6 +4609,10 @@ class AdaptiveHybridStreamingOptimizer:
         and can be used interchangeably.
         """
         require_x64()
+        # read each input once, here: a later conversion would run its __array__ again
+        data_source, p0, bounds, sigma = map(
+            read_host, (data_source, p0, bounds, sigma)
+        )
         # The config is a mutable dataclass; re-run its validation so a field
         # changed after construction cannot bypass the constructor checks.
         self.config.__post_init__()
@@ -4771,12 +4783,13 @@ class AdaptiveHybridStreamingOptimizer:
         phase1_start = time.time()
         try:
             try:
-                phase1_result = self._run_phase1_warmup(
-                    data_source=(x_data, y_data),
-                    model=func,
-                    p0=p0_array,
-                    bounds=bounds,
-                )
+                with x64_restored():  # runs the user model
+                    phase1_result = self._run_phase1_warmup(
+                        data_source=(x_data, y_data),
+                        model=func,
+                        p0=p0_array,
+                        bounds=bounds,
+                    )
             finally:
                 get_defense_telemetry().record_warmup_end(self._warmup_token)
         except Exception as exc:
@@ -4826,11 +4839,12 @@ class AdaptiveHybridStreamingOptimizer:
         self.current_phase = 2  # also without checkpoints
         phase2_start = time.time()
         try:
-            phase2_result = self._run_phase2_gauss_newton(
-                data_source=(x_data, y_data),
-                initial_params=warmup_params,
-                verbose=verbose,
-            )
+            with x64_restored():  # runs the user model
+                phase2_result = self._run_phase2_gauss_newton(
+                    data_source=(x_data, y_data),
+                    initial_params=warmup_params,
+                    verbose=verbose,
+                )
         except Exception as exc:
             phase2_failure = f"{type(exc).__name__}: {exc}"
             # Log unconditionally (not gated on verbose): this is an anomaly
@@ -4858,9 +4872,10 @@ class AdaptiveHybridStreamingOptimizer:
             # this fallback -- fit() would crash instead of degrading
             # gracefully to a success=False result.
             try:
-                JTJ_fb, _JTr_fb, residual_sum_sq_fb = self._accumulate_pass(
-                    fallback_params, x_data, y_data
-                )
+                with x64_restored():  # runs the user model
+                    JTJ_fb, _JTr_fb, residual_sum_sq_fb = self._accumulate_pass(
+                        fallback_params, x_data, y_data
+                    )
                 residual_sum_sq_fb = float(residual_sum_sq_fb)
             except Exception as recompute_exc:
                 _logger.warning(
@@ -4924,13 +4939,14 @@ class AdaptiveHybridStreamingOptimizer:
 
         self.current_phase = 3  # also without checkpoints
         phase3_start = time.time()
-        phase3_result = self._run_phase3_finalize(
-            optimized_params_normalized=phase2_result["final_params"],
-            JTJ_final=phase2_result["JTJ_final"],
-            residual_sum_sq=phase2_result["residual_sum_sq"],
-            n_points=n_points,
-            absolute_sigma=absolute_sigma,
-        )
+        with x64_restored():  # runs the user model
+            phase3_result = self._run_phase3_finalize(
+                optimized_params_normalized=phase2_result["final_params"],
+                JTJ_final=phase2_result["JTJ_final"],
+                residual_sum_sq=phase2_result["residual_sum_sq"],
+                n_points=n_points,
+                absolute_sigma=absolute_sigma,
+            )
         phase3_duration = time.time() - phase3_start
         phase_timings["phase3_finalize"] = phase3_duration
 
@@ -4947,21 +4963,24 @@ class AdaptiveHybridStreamingOptimizer:
         # Compute final residuals for 'fun' field,
         # in chunk_size pieces: the model was chosen to fit per chunk, not whole.
         chunk = self.config.chunk_size
-        if len(x_data) <= chunk:
-            final_predictions = func(x_data, *phase3_result["popt"])
-        else:
-            final_predictions = jnp.concatenate(
-                [
-                    # broadcast: a model may return a scalar for a chunk
-                    jnp.broadcast_to(
-                        jnp.asarray(
-                            func(x_data[s : s + chunk], *phase3_result["popt"])
-                        ),
-                        np.shape(y_data[s : s + chunk]),
-                    )
-                    for s in range(0, len(x_data), chunk)
-                ]
-            )
+        with x64_restored():  # runs the user model
+            if len(x_data) <= chunk:
+                final_predictions = model_output(func(x_data, *phase3_result["popt"]))
+            else:
+                final_predictions = jnp.concatenate(
+                    [
+                        # broadcast: a model may return a scalar for a chunk
+                        jnp.broadcast_to(
+                            jnp.asarray(
+                                model_output(
+                                    func(x_data[s : s + chunk], *phase3_result["popt"])
+                                )
+                            ),
+                            np.shape(y_data[s : s + chunk]),
+                        )
+                        for s in range(0, len(x_data), chunk)
+                    ]
+                )
         final_residuals = final_predictions - y_data  # model - data, as TRF
 
         # Build streaming diagnostics

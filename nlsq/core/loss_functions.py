@@ -32,7 +32,7 @@ nlsq.least_squares : Lower-level interface with loss function control
 """
 
 # Initialize JAX configuration through central config
-from nlsq.config import JAXConfig, require_x64, to_float64
+from nlsq.config import JAXConfig, model_output, require_x64, to_float64
 
 _jax_config = JAXConfig()
 
@@ -521,6 +521,10 @@ class LossFunctionsJIT:
                 f = jnp.where(data_mask, f, 0)
             z = self.zscale(f, f_scale)
             rho = loss(z)
+            if isinstance(rho, (tuple, list)):  # widened row by row: stays a tuple
+                rho = tuple(model_output(r) for r in rho)
+            else:
+                rho = model_output(rho)
             if cost_only:
                 return self.calculate_cost(f_scale, rho, data_mask)
             rho = self.scale_rhos(rho, f_scale)

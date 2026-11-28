@@ -18,6 +18,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from nlsq.config import model_output, require_x64, to_float64
 from nlsq.core._option_checks import has_complex
 from nlsq.streaming.normal_equations import NormalEquations, cached_kernel
 from nlsq.streaming.validators import validate_group_variance_bounds
@@ -96,6 +97,7 @@ def project_gradient(params: Any, JTr: Any, bounds: Any) -> tuple[Any, Any]:
     projected : array_like
         ``JTr`` with the held components set to zero.
     """
+    params, JTr = to_float64((params, JTr), integers=True)
     if bounds is not None:
         lb, ub = bounds
         at_bound = ((params <= lb) & (JTr <= 0)) | ((params >= ub) & (JTr >= 0))
@@ -123,6 +125,7 @@ def clip_to_radius(step: Any, radius: float) -> Any:
         ``step`` itself if it is zero, non-finite or within ``radius``,
         otherwise a JAX array scaled to norm ``radius``.
     """
+    step = to_float64(step, integers=True)  # also switches x64 back on
     a = np.abs(np.asarray(step, dtype=float))
     m = float(a.max(initial=0.0))
     if m == 0.0 or not np.isfinite(m):
@@ -195,6 +198,7 @@ def project_to_bounds(params: Any, bounds: Any) -> Any:
     jnp.ndarray
         ``params`` as a ``float64`` array, clipped into ``bounds`` if given.
     """
+    require_x64()
     params = jnp.asarray(params, dtype=jnp.float64)
     return params if bounds is None else jnp.clip(params, *bounds)
 
@@ -360,8 +364,11 @@ class GaussNewtonPhase:
         """
         # the jitted chunk kernel bakes in model state read at trace time: one run only
         self._normal_eq = None
+        require_x64()
         x_data, y_data = data_source
         reject_complex(xdata=x_data, ydata=y_data, p0=initial_params)
+        x_data, y_data = to_float64((x_data, y_data))
+        initial_params = to_float64(initial_params, integers=True)
         validate_phase_data(x_data, y_data)
         # An infeasible start is projected before it is scored or tracked as best.
         current_params = project_to_bounds(initial_params, self.normalized_bounds)
@@ -930,7 +937,9 @@ class GaussNewtonPhase:
 
         # the chunk model the residuals use, so batch-dependent models stay exact
         return jax.jacfwd(
-            lambda p: jnp.reshape(self.normalized_model(x_chunk, *p), (-1,))
+            lambda p: jnp.reshape(
+                model_output(self.normalized_model(x_chunk, *p)), (-1,)
+            )
         )(params)
 
     def _solve_gauss_newton_step(
@@ -1007,7 +1016,8 @@ class GaussNewtonPhase:
             if self._cost_fn_compiled is not None:
                 chunk_cost = self._cost_fn_compiled(params, x_chunk, y_chunk)
             else:
-                residuals = y_chunk - self.normalized_model(x_chunk, *params)
+                predictions = model_output(self.normalized_model(x_chunk, *params))
+                residuals = y_chunk - predictions
                 chunk_cost = float(jnp.sum(residuals**2))
 
             total_cost += chunk_cost

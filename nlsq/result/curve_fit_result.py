@@ -6,7 +6,12 @@ from typing import Any, cast
 
 import numpy as np
 
-from nlsq.config import require_x64, to_float64
+from nlsq.config import (
+    model_output,
+    require_x64,
+    to_float64,
+    x64_restored,
+)
 from nlsq.result.optimize_result import OptimizeResult
 from nlsq.result.optimize_warning import OptimizeWarning
 
@@ -33,12 +38,14 @@ def call_model(model, x, params):
     if the model needs it.  Narrow float predictors are widened to float64."""
     x = to_float64(x)
     try:
-        return model(x, *params)
+        with x64_restored():  # user code
+            return model_output(model(x, *params))
     except AttributeError:
         # a JAX-only model (e.g. ``x.at[...]``) on NumPy predictors
         import jax.numpy as jnp
 
-        return model(jnp.asarray(x), *params)
+        with x64_restored():
+            return model_output(model(jnp.asarray(x), *params))
 
 
 class CurveFitResult(OptimizeResult):
@@ -249,12 +256,16 @@ class CurveFitResult(OptimizeResult):
         Returns
         -------
         pcov : ndarray
-            Covariance matrix as NumPy array for SciPy compatibility.
+            Covariance matrix as a float64 NumPy array for SciPy compatibility.
         """
         # Access from dict, convert JAX arrays to NumPy
         _pcov = self.get("pcov")
-        if _pcov is not None:
-            return np.asarray(_pcov)
+        if _pcov is None:
+            return _pcov
+        _pcov = np.asarray(_pcov)
+        if _pcov.dtype != np.float64:
+            # widen once and store it, so that later edits are kept
+            self["pcov"] = _pcov = _pcov.astype(float)
         return _pcov
 
     @pcov.setter
@@ -452,7 +463,7 @@ class CurveFitResult(OptimizeResult):
         if not hasattr(self, "ydata"):
             raise AttributeError("Cannot compute R²: ydata not available")
 
-        y = np.array(self.ydata)
+        y = np.asarray(self.ydata, dtype=float)  # float32 sums overflow
         used = self._used_rows()
         if used is not None:
             y = y[used]

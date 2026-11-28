@@ -71,7 +71,14 @@ from nlsq.global_optimization.config import GlobalOptimizationConfig
 # Type-only import to avoid circular dependency
 if TYPE_CHECKING:
     from nlsq.core.minpack import CurveFit
-from nlsq.config import require_x64, to_float64
+from nlsq.config import (
+    model_output,
+    read_host,
+    read_host_options,
+    require_x64,
+    to_float64,
+    x64_restored,
+)
 from nlsq.global_optimization.sampling import (
     _PRIMES,
     center_samples_around_p0,
@@ -132,7 +139,7 @@ def _format_tuple_mode(
         model = f
 
         def f(x: Any, *params: Any) -> Any:  # constant model: one value per row
-            out = jnp.asarray(model(x, *params))
+            out = jnp.asarray(model_output(model(x, *params)))
             return jnp.broadcast_to(out, (n_rows,)) if out.ndim == 0 else out
 
     return _apply_output_flags(
@@ -233,7 +240,7 @@ def _fit_single_start(
             loss = float(np.sum(np.asarray(result.fun) ** 2))
         else:
             # Fallback: compute from residuals
-            predictions = f(xdata, *result.popt)
+            predictions = model_output(f(xdata, *result.popt))
             loss = float(np.sum((ydata - np.asarray(predictions)) ** 2))
         # NaN must not be able to sort ahead of a genuinely successful,
         # finite-loss fit -- coerce any non-finite loss (NaN included) to
@@ -922,6 +929,9 @@ class MultiStartOrchestrator:
         >>> print(f"Multi-start diagnostics: {result.multistart_diagnostics}")
         """
         require_x64()
+        # read each input once, here: a later conversion would run its __array__ again
+        xdata, ydata, p0, bounds = map(read_host, (xdata, ydata, p0, bounds))
+        read_host_options(kwargs)
         xdata = np.asarray(xdata)
         ydata = np.asarray(ydata)
         from nlsq.core.minpack import _bounds_as_tuple
@@ -1089,14 +1099,15 @@ class MultiStartOrchestrator:
 
         # Evaluate all starting points
         self.logger.info(f"Evaluating {len(starting_points)} starting points")
-        evaluation_results, parallel_diag = self.evaluate_starting_points(
-            f=f,
-            xdata=xdata,
-            ydata=ydata,
-            starting_points=starting_points,
-            bounds=fit_bounds,
-            **kwargs,
-        )
+        with x64_restored():  # runs the user model
+            evaluation_results, parallel_diag = self.evaluate_starting_points(
+                f=f,
+                xdata=xdata,
+                ydata=ydata,
+                starting_points=starting_points,
+                bounds=fit_bounds,
+                **kwargs,
+            )
 
         # Merge parallel diagnostics
         diagnostics.update(parallel_diag)

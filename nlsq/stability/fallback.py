@@ -34,7 +34,12 @@ from typing import Any, ClassVar, Protocol
 
 import numpy as np
 
-from nlsq.config import require_x64
+from nlsq.config import (
+    model_output,
+    read_host,
+    read_host_options,
+    require_x64,
+)
 from nlsq.precision.bound_inference import infer_bounds
 from nlsq.result import OptimizeWarning
 from nlsq.utils.logging import get_logger
@@ -497,7 +502,7 @@ def _presolve_args(f, xdata, ydata, kwargs, scale_info):
     xo, yo = scale_info["_x_offset"], scale_info["_y_offset"]
 
     def scaled_f(x_scaled, *params):
-        return (f(x_scaled * xs + xo, *params) - yo) / ys
+        return (model_output(f(x_scaled * xs + xo, *params)) - yo) / ys
 
     scaled_kwargs = {
         k: v
@@ -508,7 +513,9 @@ def _presolve_args(f, xdata, ydata, kwargs, scale_info):
     jac = kwargs.get("jac")
     if callable(jac):
         # d/dp of (f(x_s*xs + xo, p) - yo) / ys
-        scaled_kwargs["jac"] = lambda x_scaled, *p: jac(x_scaled * xs + xo, *p) / ys
+        scaled_kwargs["jac"] = lambda x_scaled, *p: (
+            model_output(jac(x_scaled * xs + xo, *p)) / ys
+        )
     sigma = kwargs.get("sigma")
     if sigma is not None:
         scaled_kwargs["sigma"] = _rescale_sigma(sigma, ys)
@@ -998,6 +1005,9 @@ class FallbackOrchestrator:
         ``timeit=True`` without ``return_eval`` for status-aware fallback.
         """
         require_x64()
+        # read each input once, here: a later conversion would run its __array__ again
+        xdata, ydata = map(read_host, (xdata, ydata))
+        read_host_options(kwargs)
         from nlsq.core.minpack import (
             curve_fit,  # Deferred import to avoid circular dependency
         )

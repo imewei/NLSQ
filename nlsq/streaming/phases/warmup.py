@@ -19,6 +19,7 @@ import jax.numpy as jnp
 import numpy as np
 import optax  # type: ignore[import-not-found,import-untyped]
 
+from nlsq.config import model_output, require_x64, to_float64
 from nlsq.streaming.phases.gauss_newton import (
     project_to_bounds,
     reject_complex,
@@ -62,6 +63,7 @@ def coerce_residual_weights(weights: Any) -> jnp.ndarray:
         If ``weights`` is complex, or fails ``validate_residual_weighting_config``
         (not 1-D, empty, non-positive or non-finite).
     """
+    require_x64()  # or jnp.asarray below silently narrows the weights to float32
     arr = np.asarray(weights)
     if np.iscomplexobj(arr):
         raise ValueError("residual weights must be real, got a complex array")
@@ -499,6 +501,7 @@ def build_warmup_loss(
         Raised when the returned loss is traced or evaluated, if ``weights`` is
         given and ``x_batch`` has fewer than 2 dimensions.
     """
+    require_x64()
     enable_var_reg = bool(var_reg_enabled and var_indices)
     enable_weighting = weights is not None
     residual_weights = weights
@@ -523,7 +526,7 @@ def build_warmup_loss(
         y_batch: jnp.ndarray,
     ) -> tuple[jnp.ndarray, jnp.ndarray]:
         """(numerator, denominator) of the base loss; chunks add up."""
-        predictions = normalized_model(x_batch, *params)
+        predictions = model_output(normalized_model(x_batch, *params))
         residuals = y_batch - predictions
 
         # Base loss: weighted or unweighted MSE
@@ -713,6 +716,9 @@ class WarmupPhase:
             guard stops the phase.
         """
         self._warmup_token = None
+        require_x64()
+        data_source = to_float64(data_source)
+        initial_params = to_float64(initial_params, integers=True)
         try:
             return self._run(data_source, initial_params, phase_history, best_tracker)
         finally:

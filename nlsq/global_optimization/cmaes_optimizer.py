@@ -21,7 +21,14 @@ import jax.numpy as jnp
 import numpy as np
 from jax.scipy.linalg import cholesky, solve_triangular
 
-from nlsq.config import require_x64, to_float64
+from nlsq.config import (
+    model_output,
+    read_host,
+    read_host_options,
+    require_x64,
+    to_float64,
+    x64_restored,
+)
 from nlsq.global_optimization.bounds_transform import (
     compute_default_popsize,
     transform_from_bounds,
@@ -224,7 +231,7 @@ def _check_chunk_invariance(
     )
 
     def predict(x: jax.Array, params: jax.Array) -> jax.Array:
-        out = jnp.atleast_1d(model_func(x, *params))
+        out = jnp.atleast_1d(model_output(model_func(x, *params)))
         # _residuals broadcasts a size-1 output, so compare it per sample too
         return jnp.broadcast_to(out, (x.shape[axis],)) if out.shape == (1,) else out
 
@@ -361,7 +368,7 @@ def _create_fitness_function(
             def body(ssr_total, chunk):
                 x_chunk, y_chunk, sigma_chunk, valid_mask = chunk
                 x_chunk = jnp.moveaxis(x_chunk, 0, sample_axis)
-                predictions = model_func(x_chunk, *params_bounded)
+                predictions = model_output(model_func(x_chunk, *params_bounded))
                 residuals = _residuals(y_chunk, predictions)
                 if chol is not None:
                     # Whitening needs every residual: collect, solve after scan
@@ -402,7 +409,7 @@ def _create_fitness_function(
             )
 
             # Compute predictions
-            predictions = model_func(xdata, *params_bounded)
+            predictions = model_output(model_func(xdata, *params_bounded))
 
             # Compute residuals
             residuals = _residuals(ydata, predictions)
@@ -727,6 +734,11 @@ class CMAESOptimizer:
           still apply even when the preemption signal itself is missed).
         """
         require_x64()
+        # read each input once: a later conversion would run its __array__ again
+        xdata, ydata, p0, sigma, bounds = map(
+            read_host, (xdata, ydata, p0, sigma, bounds)
+        )
+        read_host_options(kwargs)
         xdata = to_float64(xdata)
         ydata = to_float64(ydata)
         p0 = to_float64(p0)
@@ -892,7 +904,11 @@ class CMAESOptimizer:
         diagnostics = CMAESDiagnostics()
 
         # Run CMA-ES optimization (diagnostics updated in place)
-        with self._preemption_handling(checkpoint_manager) as preemption_event:
+        # x64_restored: the generations run the user model
+        with (
+            x64_restored(),
+            self._preemption_handling(checkpoint_manager) as preemption_event,
+        ):
             best_params_unbounded, best_fitness, generations = self._run_cmaes(
                 fitness_fn,
                 initial_solution,
@@ -1839,7 +1855,8 @@ class CMAESOptimizer:
     def _weighted_ssr(f: Any, x: Any, y: Any, sigma: Any, p: Any) -> float:
         """Weighted sum of squared residuals; ``inf`` if non-finite or f fails."""
         try:
-            r = np.asarray(y, dtype=float) - np.asarray(f(x, *p), dtype=float)
+            predicted = np.asarray(model_output(f(x, *p)))
+            r = np.asarray(y, dtype=float) - predicted
             if sigma is not None:
                 sig = np.asarray(sigma, dtype=float)
                 if sig.ndim == 2:
