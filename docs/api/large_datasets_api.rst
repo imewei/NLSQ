@@ -41,7 +41,7 @@ For complete API documentation, see :class:`nlsq.LargeDatasetFitter` in the :doc
 
 **Constructor Parameters:**
 
-- ``memory_limit_gb`` (float): Maximum memory to use (default: 4.0)
+- ``memory_limit_gb`` (float): Maximum memory to use (default: 8.0)
 - ``config`` (LDMemoryConfig, optional): Advanced configuration object
 
 Example::
@@ -120,7 +120,7 @@ Parameters:
     - ``xdata``: Independent variable
     - ``ydata``: Dependent variable
     - ``p0``: Initial parameters
-    - ``memory_limit_gb``: Memory limit (default: 4.0)
+    - ``memory_limit_gb``: Memory limit (default: 8.0)
     - ``show_progress``: Show progress bar (default: False)
     - ``**kwargs``: Additional fitting options
 
@@ -148,11 +148,10 @@ Advanced Features
 
 **Sparse Jacobian Support**
 
-For problems with sparse Jacobian structures, NLSQ provides:
-
-- Automatic sparsity detection via :class:`nlsq.SparseJacobianComputer`
-- Sparse matrix optimizations
-- Memory-efficient sparse solvers
+For problems with sparse Jacobian structures,
+:class:`nlsq.SparseJacobianComputer` detects the sparsity pattern, assembles a
+sparse Jacobian and forms products with it. The fitting routines themselves
+solve with a dense Jacobian: no sparse trust-region solver is implemented.
 
 See :doc:`nlsq.large_dataset` for usage examples.
 
@@ -166,7 +165,6 @@ Example::
 
     if sparsity > 0.1:  # If more than 10% sparse
         print(f"Jacobian is {sparsity:.1%} sparse")
-        # NLSQ will automatically use sparse optimization
 
 **Adaptive Hybrid Streaming**
 
@@ -223,17 +221,18 @@ Utility class for chunking large arrays.
 For complete API documentation, see :class:`nlsq.streaming.large_dataset.DataChunker` in the :doc:`nlsq.large_dataset` module.
 
 Returns:
-    Iterator yielding (x_chunk, y_chunk, indices) tuples
+    Iterator yielding (x_chunk, y_chunk, chunk_index, valid_length) tuples.
+    Chunks are padded; only the first ``valid_length`` rows are data.
 
 Example::
 
     from nlsq.streaming.large_dataset import DataChunker
 
-    chunker = DataChunker(chunk_size=100000)
-
-    for x_chunk, y_chunk, idx in chunker.create_chunks(x, y):
+    for x_chunk, y_chunk, i, n_valid in DataChunker.create_chunks(
+        x, y, chunk_size=100000
+    ):
         # Process chunk
-        result = process_chunk(x_chunk, y_chunk)
+        result = process_chunk(x_chunk[:n_valid], y_chunk[:n_valid])
 
 Performance Considerations
 --------------------------
@@ -247,7 +246,8 @@ Dataset sizes and recommended approaches:
 - **1M - 10M points**: Use ``LargeDatasetFitter`` with default settings
 - **10M - 100M points**: Use ``LargeDatasetFitter`` with chunking
 - **100M - 1B points**: Use ``AdaptiveHybridStreamingOptimizer`` with chunked streaming
-- **> 1B points**: Use sampling strategies or distributed computing
+- **> 1B points**: Use ``curve_fit_large(method="exact_streaming")`` with a lazy
+  source (see :doc:`../reference/large_data`)
 
 Memory Estimation Formula
 ~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -267,9 +267,8 @@ Optimization Tips
 
 1. **Check sparsity first**: Many large problems have sparse Jacobians
 2. **Use iterative solvers**: CG and LSQR use less memory than SVD
-3. **Enable sampling**: For exploratory analysis on very large datasets
-4. **Stream from disk**: Use HDF5 for datasets larger than RAM
-5. **Monitor progress**: Use ``fit_with_progress`` for long fits
+3. **Stream from disk**: Use HDF5 for datasets larger than RAM
+4. **Monitor progress**: Use ``fit_with_progress`` for long fits
 
 Best Practices
 --------------
@@ -287,14 +286,7 @@ Best Practices
     # Too large: memory issues
     optimal_chunk = int(available_memory_gb * 1e9 / (8 * 3 * n_params))
 
-3. **Leverage sparsity when available**::
-
-    # Many scientific problems have sparse Jacobians
-    # (e.g., fitting multiple peaks, piecewise functions)
-    if expected_sparsity > 0.9:
-        use_sparse_optimizer()
-
-4. **Use streaming for very large datasets**::
+3. **Use streaming for very large datasets**::
 
     # curve_fit_large streams every iteration over all the data in chunks
     # (exact full-batch result) from size_threshold (1M points) upward
@@ -308,4 +300,4 @@ See Also
 - :doc:`../index` - Main NLSQ documentation
 - :doc:`../howto/handle_large_data` - Detailed guide for large datasets
 - :doc:`modules` - Complete API reference
-- `Examples notebook <https://github.com/imewei/NLSQ/blob/main/examples/large_dataset_demo.ipynb>`_
+- `Examples notebook <https://github.com/imewei/NLSQ/blob/main/examples/notebooks/02_core_tutorials/large_dataset_demo.ipynb>`_

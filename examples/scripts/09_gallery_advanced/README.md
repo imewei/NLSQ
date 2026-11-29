@@ -41,29 +41,30 @@ v0.7.1 3-workflow system:
 | `engineering/sensor_calibration.py` | Nonlinear sensor calibration | Polynomial models, model comparison, uncertainty |
 | `engineering/system_identification.py` | Transfer function fitting | Time constant, step response, rise/settling time |
 
-### Physics (3 examples)
+### Physics (4 examples)
 
 | File | Description | Key Features |
 |------|-------------|--------------|
 | `physics/damped_oscillation.py` | Damping coefficient extraction | Quality factor, phase space, FFT analysis |
 | `physics/radioactive_decay.py` | Half-life determination | Exponential decay, uncertainty propagation |
 | `physics/spectroscopy_peaks.py` | Multi-peak deconvolution | Gaussian/Lorentzian, background subtraction |
+| `physics/surface_fitting_2d.py` | 2D surface fitting | Rotated Gaussian, multi-peak, `auto_global` |
 
 ## API Patterns Demonstrated
 
-### Basic fit() with workflow='auto' (default)
+### Basic fit() with workflow='auto'
 
 ```python
 from nlsq import fit
 
-# Local optimization with automatic memory management
+# Local optimization, memory-based strategy
 popt, pcov = fit(
     model_function,
     xdata,
     ydata,
     p0=initial_guess,
     bounds=(lower, upper),
-    workflow="auto",  # Default - local optimization
+    workflow="auto",  # Omit to route by size_threshold instead
 )
 ```
 

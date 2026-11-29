@@ -10,10 +10,9 @@ Overview
 NLSQ provides numerical stability monitoring to flag problems that can cause
 optimization divergence. The stability system handles:
 
-- **NaN/Inf detection** in the data and Jacobian matrices
+- **NaN/Inf detection** in the data
 - **Condition number monitoring** for ill-conditioned problems
 - **Parameter and data scale warnings** (no data or ``p0`` is ever rescaled)
-- **SVD skip** for large Jacobians to avoid performance degradation
 
 Stability Modes
 ---------------
@@ -99,39 +98,26 @@ therefore always in the units of your model. If conditioning is a problem, pass
 ``x_scale='jac'`` or rescale the data yourself and interpret the fitted
 parameters accordingly.
 
-Large Jacobian Optimization
----------------------------
+Jacobian Checks
+---------------
 
-For large datasets (>10M Jacobian elements), SVD computation becomes expensive.
-NLSQ automatically skips SVD for large Jacobians:
+``curve_fit(stability=...)`` checks the data and ``p0`` only. It does not
+inspect the Jacobian, so ``max_jacobian_elements_for_svd`` has no effect on a
+``curve_fit`` call. The Jacobian guard runs for
+``CurveFit(enable_stability=True)``:
 
 .. code-block:: python
 
-   from nlsq import curve_fit
+   from nlsq import CurveFit
 
-   # Large dataset: 10M points × 3 params = 30M Jacobian elements
-   x_large = np.linspace(0, 100, 10_000_000)
-   y_large = model(x_large, *true_params) + noise
+   fitter = CurveFit(enable_stability=True, max_jacobian_elements_for_svd=5_000_000)
+   popt, pcov = fitter.curve_fit(model, x, y, p0=p0)
 
-   # SVD automatically skipped (>10M elements)
-   popt, pcov = curve_fit(model, x_large, y_large, p0=p0, stability="auto")
-
-   # Custom threshold
-   popt, pcov = curve_fit(
-       model,
-       x_large,
-       y_large,
-       p0=p0,
-       stability="auto",
-       max_jacobian_elements_for_svd=5_000_000,  # Skip above 5M
-   )
-
-**What happens when SVD is skipped?**
+Above ``max_jacobian_elements_for_svd`` elements (default 10,000,000) the guard
+skips the SVD:
 
 - NaN/Inf checking is still performed (O(n) complexity)
 - Condition number monitoring is disabled
-- No regularization applied
-- Optimization proceeds without stability overhead
 
 Performance Impact
 ------------------
@@ -177,8 +163,6 @@ All stability-related parameters:
        stability="auto",  # 'auto', 'check', or False
        # Rescale warning (no data is ever rescaled)
        rescale_data=True,  # Warn when data would have qualified (default)
-       # SVD threshold
-       max_jacobian_elements_for_svd=10_000_000,  # Skip SVD above this
    )
 
 Environment Variables
@@ -242,15 +226,7 @@ Slow Optimization
 
       popt, pcov = curve_fit(model, x, y, p0=p0, stability=False)
 
-2. Lower SVD threshold for large datasets:
-
-   .. code-block:: python
-
-      popt, pcov = curve_fit(
-          model, x, y, p0=p0, stability="auto", max_jacobian_elements_for_svd=1_000_000
-      )
-
-3. Use check mode instead of auto:
+2. Use check mode instead of auto:
 
    .. code-block:: python
 

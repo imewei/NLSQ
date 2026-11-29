@@ -27,7 +27,6 @@ Key Features
 - **Streaming Gauss-Newton**: Second-order convergence with streaming J^T J
 - **Exact covariance**: Production-quality uncertainty estimates
 - **Fault tolerance**: Checkpointing, validation, and automatic recovery
-- **Multi-device support**: GPU/TPU parallelism for large datasets
 - **Defense telemetry**: Production monitoring of warmup protection layers
 
 4-Layer Defense Strategy for warmup divergence prevention.
@@ -274,7 +273,7 @@ Monitor optimization progress:
     print(f"Phase history: {optimizer.phase_history}")
 
     # Each entry in phase_history:
-    # {'phase': 0, 'start_time': 1234567890.0, 'duration': 0.5}
+    # 'phase', 'name' and 'timestamp', plus phase-specific keys
 
 Defense Layer Telemetry
 ~~~~~~~~~~~~~~~~~~~~~~~
@@ -369,7 +368,7 @@ Optimization Flow
     └──────────────────────────────────────┘
            │
            ▼
-    Output: OptimizeResult with popt, pcov
+    Output: dict with 'x' (parameters), 'pcov', 'perr'
 
 Key Attributes
 ~~~~~~~~~~~~~~

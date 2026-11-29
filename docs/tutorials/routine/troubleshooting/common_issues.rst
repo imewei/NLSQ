@@ -199,7 +199,7 @@ Slow Performance
 
    .. code-block:: bash
 
-      pip install "jax[cuda12_pip]"
+      pip install "jax[cuda12-local]"
 
 2. **Loosen tolerances:**
 

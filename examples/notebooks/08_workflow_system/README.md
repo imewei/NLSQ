@@ -26,7 +26,7 @@ Each workflow automatically selects the optimal memory strategy:
 |----------|--------------|--------------|-------------|
 | `standard` | Fits in memory | O(N) | Full in-memory computation |
 | `chunked` | Jacobian exceeds memory | O(chunk_size) | Memory-managed chunk processing |
-| `streaming` | Data exceeds memory | O(batch_size) | Mini-batch gradient descent |
+| `streaming` | Data exceeds memory | O(batch_size) | L-BFGS warmup + streaming Gauss-Newton |
 
 ---
 
@@ -36,8 +36,8 @@ Each workflow automatically selects the optimal memory strategy:
 |---|----------|-------|----------|-------------|
 | 01 | [fit() Quickstart](01_fit_quickstart.ipynb) | Beginner | 15 min | Basic `fit()` usage with the 3 workflows |
 | 02 | [Memory-Based Strategy Selection](02_workflow_tiers.ipynb) | Intermediate | 20 min | MemoryBudget, MemoryBudgetSelector, strategy decision tree |
-| 06 | [Auto Selection](06_auto_selection.ipynb) | Advanced | 25 min | `auto_global` method selection (CMA-ES vs Multi-Start) |
-| 07 | [HPC and Checkpointing](07_hpc_and_checkpointing.ipynb) | Advanced | 30 min | PBS Pro cluster detection, checkpoint/resume |
+| 03 | [Auto Selection](03_auto_selection.ipynb) | Advanced | 25 min | `auto_global` method selection (CMA-ES vs Multi-Start) |
+| 04 | [HPC and Checkpointing](04_hpc_and_checkpointing.ipynb) | Advanced | 30 min | PBS Pro cluster detection, checkpoint/resume |
 
 **Total time**: ~90 minutes
 
@@ -54,7 +54,9 @@ popt, pcov = fit(model, x, y, p0=p0, workflow="auto")
 # workflow='auto_global' - Global optimization (bounds required)
 popt, pcov = fit(model, x, y, p0=p0, bounds=bounds, workflow="auto_global")
 
-# workflow='hpc' - HPC with checkpointing
+# workflow='hpc' - checkpoint/resume (CMA-ES route only)
+from nlsq.global_optimization import CMAESConfig
+
 popt, pcov = fit(
     model,
     x,
@@ -62,7 +64,12 @@ popt, pcov = fit(
     p0=p0,
     bounds=bounds,
     workflow="hpc",
+    method="cmaes",
+    cmaes_config=CMAESConfig(restart_strategy="none"),
     checkpoint_dir="/scratch/checkpoints",
+    run_id="run-1",
+    model_id="model-v1",
+    seed=42,
 )
 
 # Tolerance control (set directly, not via presets)
@@ -90,7 +97,9 @@ popt, pcov = fit(model, x, y, p0=p0, bounds=bounds, workflow="auto")
 # Auto-selects CMA-ES or Multi-Start based on parameter scale ratio
 popt, pcov = fit(model, x, y, p0=p0, bounds=bounds, workflow="auto_global", n_starts=10)
 
-# workflow='hpc' - For HPC cluster jobs with checkpointing
+# workflow='hpc' - checkpoint/resume (CMA-ES route only)
+from nlsq.global_optimization import CMAESConfig
+
 popt, pcov = fit(
     model,
     x,
@@ -98,7 +107,12 @@ popt, pcov = fit(
     p0=p0,
     bounds=bounds,
     workflow="hpc",
+    method="cmaes",
+    cmaes_config=CMAESConfig(restart_strategy="none"),
     checkpoint_dir="/scratch/my_job/checkpoints",
+    run_id="run-1",
+    model_id="model-v1",
+    seed=42,
     checkpoint_interval=10,
 )
 ```
@@ -174,8 +188,8 @@ The following presets have been removed in v0.6.3. Use these equivalents:
 08_workflow_system/
 ├── 01_fit_quickstart.ipynb       # Basic fit() usage with 3 workflows
 ├── 02_workflow_tiers.ipynb       # Memory strategy selection
-├── 06_auto_selection.ipynb       # Global method selection (CMA-ES vs Multi-Start)
-├── 07_hpc_and_checkpointing.ipynb # HPC workflow with checkpointing
+├── 03_auto_selection.ipynb       # Global method selection (CMA-ES vs Multi-Start)
+├── 04_hpc_and_checkpointing.ipynb # HPC workflow with checkpointing
 └── README.md                     # This file
 ```
 

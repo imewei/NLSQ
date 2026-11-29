@@ -1,6 +1,15 @@
 # Documentation Changelog
 
 ## Unreleased
+- Accuracy pass against `main@b99ec466`: corrected pages that contradicted the code on large-data routing and APIs,
+  `workflow='hpc'` checkpointing, GUI shortcuts, presets, loading and export, hybrid streaming presets and options,
+  CLI global methods, color schemes, `--verbose` and JSON output, troubleshooting messages and JAX CUDA extras,
+  fallback and error-message samples, `least_squares` defaults, stability modes, trust-region and tolerance rules,
+  multi-GPU start placement and example READMEs. Checked: Python sample signatures, targeted probes against the
+  code, a clean Sphinx build and `linkcheck` (no broken links; ignored and unchecked links, including GitHub
+  `blob` links, were not tested). Not done: a line-by-line read of every page (several `explanation` and
+  `developer` pages and `examples/_templates` were searched only or not read), docstrings, benchmark figures and
+  any GPU run.
 - `reference/global_optimization` lists the warnings multi-start repeats for the winning start; `howto/advanced_api`
   says the solver is dense and `jac_sparsity` is ignored; `Raises` sections for the `jax.enable_x64(False)` context
   error; the model-registry docstring says `typing.Literal` is never waived; `reference/configuration` names the routes

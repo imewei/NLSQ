@@ -128,13 +128,13 @@ Optimization stops when any of these are satisfied:
 
    .. math::
 
-      \frac{|S_{k+1} - S_k|}{S_k} < \text{ftol}
+      S_k - S_{k+1} < \text{ftol} \cdot S_k \quad \text{and} \quad ρ > 0.25
 
 3. **Step tolerance (xtol)**: Parameters aren't changing
 
    .. math::
 
-      \frac{\|δ\|}{\|θ\|} < \text{xtol}
+      \|δ\| < \text{xtol} \, (\text{xtol} + \|θ\|)
 
 4. **Maximum iterations**: Safety limit reached
 

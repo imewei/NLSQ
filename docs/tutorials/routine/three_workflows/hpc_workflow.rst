@@ -8,12 +8,13 @@ detection (PBS, or local multi-GPU) that is logged for diagnostics.
 .. note::
 
    **Checkpoint/resume is implemented for the CMA-ES route only**
-   (``method="cmaes"`` with ``CMAESConfig(restart_strategy="none")``). BIPOP
-   restarts (``restart_strategy="bipop"``, the default) and the
-   multistart/chunked/streaming ``workflow='hpc'`` routes do not support
-   checkpointing yet -- passing ``checkpoint_dir`` on those routes emits a
-   ``UserWarning`` and is silently ignored. See the "Checkpointing" section
-   below for the working CMA-ES example.
+   (``method="cmaes"`` with ``CMAESConfig(restart_strategy="none")``). With
+   BIPOP restarts (``restart_strategy="bipop"``, the default), passing
+   ``checkpoint_dir`` raises an error: ``NotImplementedError`` once ``seed``,
+   ``run_id`` and ``model_id`` are given, ``ValueError`` before that. The
+   multistart/chunked/streaming ``workflow='hpc'`` routes emit a
+   ``UserWarning`` and ignore it. See the "Checkpointing" section below for the
+   working CMA-ES example.
 
 When to Use
 -----------
@@ -28,7 +29,8 @@ Use ``hpc`` workflow when:
 
 .. important::
 
-   ``hpc`` **requires bounds** (same as ``auto_global``).
+   ``hpc`` **requires a finite lower and upper bound for every parameter**
+   (same as ``auto_global``).
 
 Basic Usage
 -----------
@@ -246,8 +248,9 @@ For jobs with multiple GPUs:
        n_starts=100,  # More starts keep a multi-GPU worker pool busy
    )
 
-On the multi-start route, starting points run in a thread pool sized by the
-number of visible JAX devices. NLSQ does not pin starts to specific GPUs; see
+On the multi-start route, starting points run in a thread pool of
+``min(n_starts, n_devices)`` workers (``min(n_starts, 4)`` on a single device).
+With several devices, starts are assigned to them round-robin; see
 :doc:`../gpu_acceleration/multi_gpu`.
 
 Best Practices for HPC

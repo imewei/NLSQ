@@ -2,8 +2,8 @@
 # Run from examples/scripts/10_cli-commands:
 #   nlsq fit workflows/06_global_optimization.yaml
 #
-# The CLI runner calls curve_fit. Multi-start and CMA-ES require the Python API;
-# workflow/global_optimization YAML keys do not select global solvers here.
+# The CLI runner calls curve_fit. fitting.method: multi-start|cmaes would select
+# a global solver; workflow/global_optimization YAML keys are not read.
 metadata:
   workflow_name: bounded_damped_oscillator
   description: Bounded local fit with explicit initial guesses

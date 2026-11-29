@@ -93,7 +93,7 @@ For containerized environments:
 
    FROM nvidia/cuda:12.1-runtime-ubuntu22.04
 
-   RUN pip install jax[cuda12_pip] nlsq
+   RUN pip install "jax[cuda12]" nlsq
 
 Run with GPU access:
 

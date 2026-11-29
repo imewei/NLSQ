@@ -47,9 +47,9 @@ At each iteration:
 
 4. **Update trust region**:
 
-   - ρ > 0.75: Expand region (Δ ← 2Δ)
-   - ρ < 0.25: Shrink region (Δ ← 0.25Δ)
-   - 0.25 ≤ ρ ≤ 0.75: Keep same
+   - ρ < 0.25: Shrink region (Δ ← 0.25‖δ‖)
+   - ρ > 0.75 and the step reaches the boundary (‖δ‖ > 0.95Δ): Expand region (Δ ← 2Δ)
+   - Otherwise: Keep Δ
 
 5. **Accept or reject step**:
 
@@ -132,10 +132,8 @@ TRF has strong convergence guarantees:
 1. **Global convergence**: From any starting point, converges to a
    stationary point (local minimum or saddle)
 
-2. **Local quadratic convergence**: Near the solution, converges
-   quadratically (like Newton's method)
-
-3. **Superlinear convergence**: Even with inexact subproblem solutions
+2. **Fast local convergence**: quadratic for zero-residual problems, linear
+   otherwise (the Gauss-Newton model has no second-derivative term)
 
 Tuning Parameters
 -----------------

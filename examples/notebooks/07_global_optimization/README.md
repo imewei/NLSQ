@@ -63,7 +63,9 @@ popt, pcov = fit(
     n_starts=10,
 )
 
-# workflow='hpc' - For HPC cluster jobs with checkpointing
+# workflow='hpc' - checkpoint/resume (CMA-ES route only)
+from nlsq.global_optimization import CMAESConfig
+
 popt, pcov = fit(
     model,
     x,
@@ -71,7 +73,12 @@ popt, pcov = fit(
     p0=p0,
     bounds=bounds,
     workflow="hpc",
+    method="cmaes",
+    cmaes_config=CMAESConfig(restart_strategy="none"),
     checkpoint_dir="/scratch/checkpoints",
+    run_id="run-1",
+    model_id="model-v1",
+    seed=42,
 )
 ```
 
@@ -150,8 +157,8 @@ if is_evosax_available():
 | Preset | max_generations | restarts | Use Case |
 |--------|-----------------|----------|----------|
 | `cmaes-fast` | 50 | 0 | Quick exploration |
-| `cmaes` | 100 | 5 (BIPOP) | Default |
-| `cmaes-global` | 200 | 10 (BIPOP) | Thorough search |
+| `cmaes` | 100 | 9 (BIPOP) | Default |
+| `cmaes-global` | 200 | 9 (BIPOP) | Thorough search |
 
 ---
 

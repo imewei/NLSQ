@@ -328,9 +328,11 @@ fitting:
 ### 4. Bounded Fitting (06_global_optimization.yaml)
 
 This historical filename now contains a bounded local fit with explicit
-`fitting.p0` and `fitting.bounds`. The CLI calls `curve_fit`; it does not dispatch
-multi-start or CMA-ES from YAML. For global optimization, use the Python API
-examples in `../07_global_optimization/`.
+`fitting.p0` and `fitting.bounds`. The CLI calls `curve_fit`, so
+`fitting.method: multi-start` or `cmaes` (finite bounds) selects a global search
+with default settings; there are no YAML keys to tune it. This workflow sets no
+method. For tuned global optimization, use the Python API examples in
+`../07_global_optimization/`.
 
 ### 5. 2D Surface Fitting (07_2d_surface_fit.yaml)
 
@@ -386,14 +388,19 @@ Each workflow produces:
 
 ### Color Schemes
 
-| Scheme | Description |
-|--------|-------------|
-| `default` | Standard matplotlib colors |
-| `colorblind` | Okabe-Ito palette (accessible) |
-| `high_contrast` | Maximum contrast for projectors |
-| `grayscale` | B&W printing compatible |
-| `nature` | Nature journal style |
-| `science` | Science journal style |
+There are no built-in color schemes. Define them in the YAML and select one with
+`active_scheme`:
+
+```yaml
+visualization:
+  active_scheme: "colorblind"
+  color_schemes:
+    colorblind: {data: "#0072B2", fit: "#D55E00", residuals: "#009E73", confidence: "#E69F00"}
+```
+
+A name with no matching `color_schemes` entry uses the default colors. This
+applies to the `active_scheme` keys in the example workflows, which define no
+schemes.
 
 ### Visualization Configuration Example
 
@@ -458,22 +465,24 @@ visualization:
 
   # Colorblind-safe palette
   active_scheme: "colorblind"
+  color_schemes:
+    colorblind: {data: "#0072B2", fit: "#D55E00", residuals: "#009E73", confidence: "#E69F00"}
 ```
 
 ### Demo Visualization Styles
 
 Each demo showcases different visualization options:
 
-| Workflow | Style | Color Scheme | Special Features |
-|----------|-------|--------------|------------------|
-| 01_basic_fit | `publication` | `default` | All features enabled |
-| 02_builtin_models | `nature` | `colorblind` | Nature journal format |
-| 03_custom_model | `science` | `science` | LaTeX math labels |
-| 04_polynomial | `minimal` | `high_contrast` | No grid, square markers |
-| 05_weighted_fit | `presentation` | `default` | 16:9 slides |
-| 06_global_opt | `publication` | none set (library default) | Bounded fit, combined plot only |
-| 07_2d_surface | `publication` | `colorblind` | Plots disabled (the CLI plotter is 1D only) |
-| 08_hdf5_data | `publication` | `default` | Large dataset (10K points) |
+| Workflow | Style | Special Features |
+|----------|-------|------------------|
+| 01_basic_fit | `publication` | All features enabled |
+| 02_builtin_models | `nature` | Nature journal format |
+| 03_custom_model | `science` | LaTeX math labels |
+| 04_polynomial | `minimal` | No grid, square markers |
+| 05_weighted_fit | `presentation` | 16:9 slides |
+| 06_global_opt | `publication` | Bounded fit, combined plot only |
+| 07_2d_surface | `publication` | Plots disabled (the CLI plotter is 1D only) |
+| 08_hdf5_data | `publication` | Large dataset (10K points) |
 
 ## Output Format
 
@@ -567,11 +576,10 @@ result files.
 
 ### Debug Mode
 
-Enable verbose output for troubleshooting:
+Enable verbose output with the global flag:
 
-```yaml
-fitting:
-  verbose: 2  # 0=silent, 1=summary, 2=detailed
+```bash
+nlsq --verbose fit workflow.yaml
 ```
 
 ## See Also

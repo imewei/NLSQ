@@ -40,8 +40,9 @@ can give slightly different parameters. The extra ``args`` and ``kwargs`` of
 ``LeastSquares.least_squares`` are passed on unchanged, and only when
 ``xdata`` and ``ydata`` are not both given; with data they are ignored with
 an ``OptimizeWarning``. ``curve_fit``, ``CMAESOptimizer.fit`` and the
-hybrid streaming workflow reject ``args``. Complex outputs are refused:
-stack the real and imaginary parts instead.
+hybrid streaming workflow reject ``args``. Complex outputs raise
+``nlsq.config.ComplexOutputError``, a ``ValueError``: stack the real and
+imaginary parts instead.
 
 Environment Variables
 ----------------------

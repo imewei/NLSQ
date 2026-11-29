@@ -56,9 +56,11 @@ Robust Preset
 **Settings:**
 
 - Workflow: ``auto_global``
-- n_starts: 10
+- n_starts: 5
 - Tolerances: ``1e-8``
-- Requires bounds (prompted if not set)
+- Finite bounds on every parameter enable the ``auto_global`` search; without
+  them the GUI runs multi-start inside bounds inferred from p0 and the data (a
+  local fit if there is no p0) and says so in the results
 
 **When to use:**
 
@@ -77,7 +79,7 @@ Robust Preset
        p0=[...],
        workflow="auto_global",
        bounds=bounds,
-       n_starts=10,
+       n_starts=5,
        ftol=1e-8,
        xtol=1e-8,
        gtol=1e-8,
@@ -89,10 +91,12 @@ Quality Preset
 **Settings:**
 
 - Workflow: ``auto_global``
-- n_starts: 20
+- n_starts: 10
 - Tolerances: ``1e-10``
 - Thorough search
-- Requires bounds
+- Finite bounds on every parameter enable the ``auto_global`` search; without
+  them the GUI runs multi-start inside bounds inferred from p0 and the data (a
+  local fit if there is no p0) and says so in the results
 
 **When to use:**
 
@@ -111,7 +115,7 @@ Quality Preset
        p0=[...],
        workflow="auto_global",
        bounds=bounds,
-       n_starts=20,
+       n_starts=10,
        ftol=1e-10,
        xtol=1e-10,
        gtol=1e-10,
@@ -146,12 +150,12 @@ Typical Workflow
 Setting Bounds for Global Presets
 ---------------------------------
 
-Robust and Quality presets require parameter bounds:
+For the full global search, set both bounds for every parameter:
 
-1. On Fitting Options page, click "Set Bounds"
-2. For each parameter, enter lower and upper limits
-3. Use physical constraints when known
-4. Wider bounds = more exploration but slower
+1. In the "Parameter Configuration" table on the Fitting Options page, enter
+   "Lower Bound" and "Upper Bound" for each parameter
+2. Use physical constraints when known
+3. Wider bounds = more exploration but slower
 
 **Tips for setting bounds:**
 
@@ -166,8 +170,8 @@ Comparing Results
 After fitting with different presets, compare:
 
 1. **Parameter values**: Should be similar
-2. **Uncertainties**: Quality preset gives smaller errors
-3. **Chi-squared**: Should be similar
+2. **Uncertainties**: Should be similar at the same optimum
+3. **R² and RMSE**: Should be similar
 4. **Fit time**: Fast << Robust < Quality
 
 If results differ significantly between presets, the Robust/Quality

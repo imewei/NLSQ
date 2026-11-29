@@ -70,22 +70,24 @@ Full signature:
        ftol=1e-8,  # Function tolerance
        xtol=1e-8,  # Parameter tolerance
        gtol=1e-8,  # Gradient tolerance
-       x_scale="jac",  # Parameter scaling
+       x_scale=1.0,  # Parameter scaling, or 'jac'
        loss="linear",  # Loss function
        f_scale=1.0,  # Soft margin for outliers
-       diff_step=None,  # Finite difference step
-       tr_solver="exact",  # 'exact' or 'lsmr'
-       tr_options={},  # Trust region options
-       jac_sparsity=None,  # Sparsity structure
+       diff_step=None,  # Ignored with a warning (Jacobians are exact)
+       tr_solver=None,  # None or 'exact' (SVD), 'lsmr' (conjugate gradient)
+       tr_options=None,  # SciPy compatibility, not used
+       jac_sparsity=None,  # Ignored with a warning
        max_nfev=None,  # Max function evaluations
        verbose=0,  # Verbosity level
-       args=(),  # Additional args for fun
-       kwargs={},  # Additional kwargs for fun
-       jacobian_mode="auto",  # 'auto', 'fwd', 'rev'
-       xdata=None,  # For diagnostics
-       ydata=None,  # For diagnostics
+       jacobian_mode=None,  # 'auto', 'fwd', 'rev'
+       xdata=None,  # Data: fun is then the model f(xdata, *params)
+       ydata=None,  # Observations matching xdata
        data_mask=None,  # Point masking
        transform=None,  # Residual transform
+       timeit=False,  # Record timings
+       callback=None,  # Called during the optimization
+       args=(),  # Additional args for fun (ignored when data is given)
+       kwargs=None,  # Additional kwargs for fun (ignored when data is given)
    )
 
 Return Value

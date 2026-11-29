@@ -10,25 +10,29 @@ Page 1: Data Loading
 
 **Features:**
 
-- Load CSV files (drag-and-drop or file dialog)
+- Load a file ("Browse..." or Ctrl+O)
 - Paste from clipboard
 - Preview data table
-- Select X and Y columns
+- Select X and Y columns (1D Curve) or X, Y and Z columns (2D Surface)
 - View data statistics
 
 **How to use:**
 
-1. Click "Open File" or drag a CSV onto the window
+1. Click "Browse..." and choose a file, or paste text and click "Parse Clipboard
+   Data". A new table starts in 1D Curve mode; choose 2D Surface to assign a Z
+   column
 2. Select the X column (independent variable)
 3. Select the Y column (dependent variable)
 4. Optionally select a sigma column (uncertainties)
-5. Click "Next" or Ctrl+2
+5. Click "Apply Data", then Ctrl+2
 
 **Supported formats:**
 
-- CSV (comma, tab, or semicolon separated)
-- TSV
-- Excel (xlsx) with openpyxl installed
+- CSV
+- ASCII, whitespace-separated (``.txt``, ``.dat``, ``.asc``)
+- NumPy NPZ
+- HDF5
+- Pasted text
 
 Page 2: Model Selection
 -----------------------
@@ -44,19 +48,22 @@ Page 2: Model Selection
 
 **How to use:**
 
-1. Select a model category (Decay, Peak, Growth, etc.)
+1. Choose "Built-in Model", "Polynomial" or "Custom Function"
 2. Choose a specific model
 3. View the mathematical formula
-4. Click "Next" or Ctrl+3
+4. Click "Apply Model", then Ctrl+3
 
 **Built-in models:**
 
-- Exponential decay
-- Gaussian peak
-- Lorentzian peak
-- Logistic growth
-- Power law
-- Polynomial (degree 1-10)
+- Linear
+- Exponential Decay
+- Exponential Growth
+- Gaussian
+- Lorentzian
+- Power Law
+- Sigmoid
+
+Polynomials of degree 0-10 are available under "Polynomial".
 
 Page 3: Fitting Options
 -----------------------
@@ -74,7 +81,7 @@ Page 3: Fitting Options
 **How to use:**
 
 1. Select a preset:
-   - **Fast**: Quick fit with default settings
+   - **Fast**: Quick local fit with looser tolerances
    - **Robust**: Multi-start global optimization
    - **Quality**: Thorough search with tight tolerances
 
@@ -99,10 +106,9 @@ Page 4: Results
 **Features:**
 
 - Fitted parameters with uncertainties
-- Goodness-of-fit statistics (R², chi-squared)
+- Goodness-of-fit statistics (R², RMSE, MAE, AIC, BIC)
 - Interactive fit plot
-- Residual plot
-- Correlation matrix
+- Residual plot and residual histogram
 
 **How to use:**
 
@@ -110,12 +116,11 @@ Page 4: Results
 2. Examine the fit plot (zoom, pan, export)
 3. Check residuals for systematic patterns
 4. View statistics panel
-5. Click "Next" to export or "Back" to adjust
+5. Open the Export page (Ctrl+5), or return to adjust
 
 **Quality indicators:**
 
 - R² close to 1.0 indicates good fit
-- Reduced chi-squared ~1.0 with known uncertainties
 - Random residuals (no patterns)
 
 Page 5: Export
@@ -137,28 +142,25 @@ Files are written atomically and an existing file keeps its permission mode.
 
 **Export formats:**
 
-1. **ZIP Bundle**: Complete session including:
-   - Original data
-   - Fitted parameters
-   - Covariance matrix
-   - Settings and configuration
-   - Session state for reload
+1. **ZIP Bundle**: ``data.csv``, ``results.json``, ``fit_script.py`` and
+   ``config.yaml``. The GUI cannot reload a bundle as a session.
 
-2. **JSON**: Structured results:
+2. **JSON**: Structured results (excerpt):
 
    .. code-block:: json
 
       {
-        "parameters": {"A": 2.5, "k": 0.5, "c": 0.3},
-        "uncertainties": {"A": 0.02, "k": 0.01, "c": 0.005},
-        "statistics": {"r_squared": 0.998, "chi_squared": 45.2}
+        "parameters": {
+          "A": {"value": 2.5, "uncertainty": 0.02, "ci_lower": 2.46, "ci_upper": 2.54}
+        },
+        "statistics": {"r_squared": 0.998, "rmse": 0.05}
       }
 
 3. **CSV**: Data table with fit values:
 
    .. code-block:: text
 
-      x,y,y_fit,residual
+      x,y,y_fit,residuals
       0,1.0,1.02,-0.02
       1,0.62,0.61,0.01
       ...
@@ -184,7 +186,7 @@ Navigation
 
 - Ctrl+1 to Ctrl+5: Jump to specific page
 - Ctrl+R: Run fit (from any page)
-- Ctrl+S: Save session
+- Ctrl+PgDown / Ctrl+PgUp: Next / previous page
 
 **Page guards:**
 

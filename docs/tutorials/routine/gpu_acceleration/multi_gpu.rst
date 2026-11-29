@@ -3,9 +3,8 @@ Multi-GPU
 
 With several GPUs visible to JAX, NLSQ's multi-start global optimization
 evaluates starting points in parallel worker threads, one worker per visible
-device. NLSQ does not pin a start to a particular GPU and does not shard a
-single fit's data across GPUs: where each start's computation runs is left to
-JAX's default device placement.
+device. Starts are assigned to the devices round-robin. A single fit's data is
+not sharded across GPUs.
 
 Detecting Multiple GPUs
 -----------------------
@@ -40,9 +39,9 @@ device is visible (``_select_worker_count`` in
 at 4 workers, which also covers a CPU-only machine (JAX then reports one CPU
 device). The CPU-count cap (at most 16) applies only if JAX reports no devices.
 
-The thread count follows the device count, but the code does not assign each
-start to its own GPU. Watch ``nvidia-smi`` to see how the work is actually
-placed on your machine. The CMA-ES route has no per-GPU worker logic.
+With more than one visible device, start ``i`` runs under
+``jax.default_device(devices[i % n_devices])``. The CMA-ES route has no per-GPU
+worker logic.
 
 .. code-block:: python
 

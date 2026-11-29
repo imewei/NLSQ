@@ -29,8 +29,8 @@ Diagnosis Flowchart
 Convergence Failures
 --------------------
 
-Error: "Optimal parameters not found"
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Warning: "Optimal parameters not found"
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 **Cause**: Algorithm couldn't find a minimum.
 
@@ -63,8 +63,8 @@ Error: "Optimal parameters not found"
       print(f"NaN in y: {np.any(np.isnan(y))}")
       print(f"Inf in y: {np.any(np.isinf(y))}")
 
-Error: "Maximum iterations reached"
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Warning: "maximum number of function evaluations"
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 **Cause**: Fit needs more iterations.
 

@@ -407,10 +407,7 @@ Dataset Size-Based Recommendations
        """Recommend optimal solver based on problem size"""
        if n_points < 10_000:
            return "svd"
-       elif n_points < 1_000_000:
-           return "cg"
-       else:
-           return "minibatch"
+       return "cg"  # at 1M+ points, use curve_fit_large instead
 
 
    # Or just use 'auto'
@@ -539,19 +536,13 @@ Issue 3: Out of Memory (OOM)
 
 **Solutions:**
 
-1. **Reduce batch size:**
-
-.. code:: python
-
-   popt, pcov = curve_fit(model, x, y, solver="minibatch", batch_size=10000)
-
-2. **Use memory-efficient solver:**
+1. **Use memory-efficient solver:**
 
 .. code:: python
 
    popt, pcov = curve_fit(model, x, y, solver="cg")
 
-3. **Enable chunking:**
+2. **Enable chunking:**
 
 .. code:: python
 
@@ -560,7 +551,7 @@ Issue 3: Out of Memory (OOM)
    result = fit_large_dataset(model, x, y, memory_limit_gb=4.0)
    popt, pcov = result.x, result.pcov
 
-4. **Disable JIT for very large models:**
+3. **Disable JIT for very large models:**
 
 .. code:: python
 
@@ -582,7 +573,7 @@ Issue 4: No GPU Detected
    python -c "import jax; print(jax.devices())"
 
    # Reinstall JAX with CUDA support
-   pip install --upgrade "jax[cuda12_pip]" -f https://storage.googleapis.com/jax-releases/jax_cuda_releases.html
+   pip install --upgrade "jax[cuda12-local]"
 
 --------------
 
