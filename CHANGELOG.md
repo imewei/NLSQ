@@ -10,7 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Deprecated
 
 - **`HybridStreamingConfig.warmup_lr_refinement` and `warmup_lr_careful`**: the optimizer never read them. A
-  non-default value now raises a `FutureWarning`; use `lbfgs_refinement_step_size` / `lbfgs_careful_step_size`.
+  non-default value passed to the constructor (also through `dataclasses.replace`) now raises a `FutureWarning`;
+  assigning the attribute later does not. Use `lbfgs_refinement_step_size` / `lbfgs_careful_step_size`.
   `defense_strict()` and `defense_relaxed()` no longer set them, so those presets report the defaults
   (1e-6, 1e-5) instead of (1e-7, 1e-6) and (1e-5, 1e-4). A non-default value is still validated, including the
   ordering against `warmup_learning_rate`.
@@ -28,10 +29,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ValueError` because it was ordered against `warmup_lr_careful`'s default. The order is now checked only when you
   set `warmup_lr_refinement` or `warmup_lr_careful` to a non-default value.
 
-- **Ignored `max_jacobian_elements_for_svd`**: `curve_fit` now raises one `OptimizeWarning` for a non-default
-  value, also when reached through `fit` or the in-memory path of `curve_fit_large`. The value is no longer handed
-  to fallback, CMA-ES or `auto_bounds` inner fits. The default exact and chunked large-data paths still ignore it
-  silently.
+- **Ignored `max_jacobian_elements_for_svd`**: `curve_fit` and every `fit` workflow now raise one `OptimizeWarning`
+  for a non-default value, as does the in-memory path of `curve_fit_large`. The value is no longer handed to
+  fallback, CMA-ES or `auto_bounds` inner fits, and chunked `fit` runs no longer warn once per chunk. The default
+  exact and chunked paths of `curve_fit_large` still ignore it silently.
+
+- **Options dropped by hybrid streaming**: the streaming `fit` workflows now name unknown keywords (such as typos)
+  in their ignored-options `OptimizeWarning`. That warning and the `method="hybrid_streaming"` unsupported-argument
+  warnings now point at the caller's line (except from multi-start worker threads); the desktop app still reports
+  them on every fit.
+
+- **`timeit=True` with multi-start on a streaming `method="auto"` fit** raised `AttributeError` after warning that
+  `timeit` is ignored. It now returns the result.
 
 - **`stability="auto"` reporting**: it now logs each issue as a warning, as `"check"` does; before, it logged only
   a count at `INFO`, which the default log level hides. It modifies neither the data nor a numeric `p0`, its log no

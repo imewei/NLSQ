@@ -4,6 +4,7 @@ controls, keyword-only custom model parameters."""
 from __future__ import annotations
 
 import os
+import warnings
 
 import numpy as np
 import pytest
@@ -119,6 +120,39 @@ def test_guided_run_clears_settings_without_a_control(app_state, qtbot, monkeypa
     page.run_fit()
     assert page._fit_thread is not None
     _assert_defaults(app_state.state)
+
+
+@pytest.mark.serial
+def test_advanced_run_keeps_settings_without_a_control(app_state, qtbot, monkeypatch):
+    """The fit then reports them as unused; only Reset or Guided mode clears them."""
+    from nlsq.gui_qt.pages import fitting_options
+
+    monkeypatch.setattr(fitting_options.QThread, "start", lambda self: None)
+    page = _page_with_recovered_settings(app_state, qtbot)
+    app_state.state.xdata = np.linspace(0.0, 1.0, 5)
+    app_state.state.ydata = np.linspace(0.0, 1.0, 5)
+    app_state.state.model_func = lambda x, a: a * x
+    page._advanced_radio.setChecked(True)
+    page.run_fit()
+    assert page._fit_thread is not None
+    assert {n: getattr(app_state.state, n) for n in _NO_CONTROL} == _NO_CONTROL
+
+
+def test_repeated_fit_reports_an_ignored_argument_again():
+    """The warning is attributed outside nlsq, so a filter must keep it repeating."""
+    from nlsq.core.minpack import CurveFit
+    from nlsq.gui_qt.adapters.fit_adapter import capture_fit_diagnostics
+
+    namespace = {"warn": CurveFit._warn_unsupported_args}
+    exec(compile("def call(): warn('m', ftol=True)", "<not-nlsq>", "exec"), namespace)
+    with warnings.catch_warnings():
+        warnings.simplefilter("default")
+        seen = []
+        for _ in range(2):
+            with capture_fit_diagnostics() as messages:
+                namespace["call"]()
+            seen.append(any("are ignored" in m for m in messages))
+    assert seen == [True, True]
 
 
 def _run(**overrides):

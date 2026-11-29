@@ -62,6 +62,8 @@ _DEPRECATED_RATES = {
     "warmup_lr_refinement": (1e-6, "lbfgs_refinement_step_size"),
     "warmup_lr_careful": (1e-5, "lbfgs_careful_step_size"),
 }
+# frames a deprecation warning skips; no ".py", which would not match on 3.13
+_WARN_SKIP = (*_NLSQ_DIR, dataclasses.__file__.removesuffix(".py"))
 # set while the library copies or re-checks a config: the caller was already warned
 _rechecking: ContextVar[bool] = ContextVar("nlsq_hybrid_config_recheck", default=False)
 
@@ -141,11 +143,13 @@ class HybridStreamingConfig:
 
     warmup_lr_refinement : float, default=1e-6
         Deprecated, not read by the optimizer; use ``lbfgs_refinement_step_size``.
-        A non-default value raises a ``FutureWarning``.
+        A non-default value passed to the constructor raises a ``FutureWarning``;
+        assigning the attribute later does not.
 
     warmup_lr_careful : float, default=1e-5
         Deprecated, not read by the optimizer; use ``lbfgs_careful_step_size``.
-        A non-default value raises a ``FutureWarning``.
+        A non-default value passed to the constructor raises a ``FutureWarning``;
+        assigning the attribute later does not.
 
         With ``enable_adaptive_warmup_lr=True``, setting either deprecated rate
         also requires ``warmup_lr_refinement <= warmup_lr_careful <=
@@ -660,7 +664,7 @@ class HybridStreamingConfig:
                     FutureWarning,
                     # 3: past the generated __init__; the prefix skips our own frames
                     stacklevel=3,
-                    skip_file_prefixes=_NLSQ_DIR,
+                    skip_file_prefixes=_WARN_SKIP,
                 )
 
     @classmethod

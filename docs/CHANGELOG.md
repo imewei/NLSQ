@@ -1,6 +1,8 @@
 # Documentation Changelog
 
 ## Unreleased
+- `HybridStreamingConfig` docstring: the deprecation `FutureWarning` comes from the constructor, not from later
+  attribute assignment.
 - `HybridStreamingConfig` docstring: `warmup_learning_rate` is ordered against the deprecated warmup rates only when
   one of them is set.
 - Stability pages and docstrings: `stability="auto"` now warns about each issue, as `"check"` does.

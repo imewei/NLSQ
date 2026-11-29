@@ -167,6 +167,42 @@ class TestStabilityAutoMode:
         assert any(msg.startswith("  [") for msg in warned["check"])
         assert warned["auto"] == warned["check"]
 
+    @pytest.mark.serial
+    @pytest.mark.parametrize("mode", ["check", "auto"])
+    def test_warning_severity_issue_is_listed(self, mode):
+        """A report that is not critical is listed too; serial for the log capture."""
+        x = np.linspace(0, 10, 100)
+        with _capture_minpack_log() as records:
+            curve_fit(
+                lambda x, a, b: a * x + b,
+                x,
+                2 * x + 1,
+                p0=[1e-6, 1e6],
+                stability=mode,
+            )
+
+        assert any(
+            r.levelno == logging.WARNING
+            and r.getMessage().startswith("  [WARNING] Parameter scales")
+            for r in records
+        )
+
+    def test_auto_mode_leaves_data_and_p0_alone(self):
+        from nlsq.core.minpack import _apply_stability_checks
+
+        x = np.linspace(0, 10, 100)
+        y = 2.0 * x + 1.0
+        p0 = [1e-6, 1e6]  # would trigger p0 normalization
+        kwargs = {"p0": p0}
+
+        x_out, y_out, _ = _apply_stability_checks(
+            x, y, p0, lambda x, a, b: a * x + b, "auto", True, (), kwargs
+        )
+
+        np.testing.assert_array_equal(x_out, x)
+        np.testing.assert_array_equal(y_out, y)
+        np.testing.assert_array_equal(kwargs["p0"], [1e-6, 1e6])
+
     def test_auto_mode_rejects_nan_data(self):
         """stability='auto' must not impute NaN; nan_policy/check_finite owns it."""
         x = np.linspace(0, 10, 100)

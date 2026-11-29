@@ -50,6 +50,7 @@ from __future__ import annotations
 
 import contextvars
 import dataclasses
+import inspect
 import logging
 import time
 import warnings
@@ -400,6 +401,10 @@ def fit(  # noqa: C901
     # read each input once: a later conversion would run its __array__ again
     xdata, ydata, p0, sigma, bounds = map(read_host, (xdata, ydata, p0, sigma, bounds))
     read_host_options(kwargs)
+    # No fit() route uses it; passed on, the chunked route warned once per chunk
+    _warn_unused_svd_limit(
+        kwargs.pop("max_jacobian_elements_for_svd", _DEFAULT_MAX_JACOBIAN_ELEMENTS)
+    )
     xdata_arr = np.asarray(xdata)
     ydata_arr = np.asarray(ydata)
     n_points = len(ydata_arr)
@@ -709,6 +714,7 @@ def _fit_with_config(
             kwargs,
             (user_kwargs & {"f_scale", "max_nfev", "ftol", "xtol", "x_scale", "jac"})
             | ({"multistart"} if kwargs.get("multistart") else set()),
+            passed=user_kwargs,
         )
 
         # Prepare p0
@@ -1606,6 +1612,7 @@ def _fit_global_multistart(
         kwargs,
         (set(kwargs) & {"f_scale", "max_nfev", "x_scale", "jac"})
         | (set(user_kwargs) & {"ftol", "xtol"}),
+        passed=user_kwargs,
     )
 
     # Prepare p0
@@ -2299,7 +2306,7 @@ def _apply_stability_checks(
             # the data before nan_policy/check_finite can raise or omit.
             # rescale_data=False is forced for this call; the caller's flag
             # only controls the warning below.
-            xdata_fixed, ydata_fixed, _p0_unused, fix_info = apply_automatic_fixes(
+            xdata_fixed, ydata_fixed, _p0_unused, _ = apply_automatic_fixes(
                 xdata,
                 ydata,
                 p0,
@@ -2311,18 +2318,6 @@ def _apply_stability_checks(
             # Update data (no-op: NaN/Inf is left to nan_policy/check_finite)
             xdata = xdata_fixed
             ydata = ydata_fixed
-
-            # Log applied fixes -- excluding the p0-normalization message.
-            # apply_automatic_fixes()'s Fix 4 (p0 order-of-magnitude
-            # normalization) is unconditional in guard.py, not gated by
-            # rescale_data like Fix 1/2 are, so it still runs and appends
-            # "Normalized p0..." to applied_fixes even though we deliberately
-            # discard p0_fixed (_p0_unused) above. Logging that message would
-            # claim a fix happened when the fit is actually still using the
-            # original, un-normalized p0.
-            for fix in fix_info["applied_fixes"]:
-                if "Normalized p0" not in fix:
-                    logger.info(f"  - {fix}")
 
             # Inform the caller when a fix would have triggered but was
             # skipped, since it is now a no-op rather than a silent-but-wrong
@@ -2370,8 +2365,31 @@ def _apply_stability_checks(
     return xdata, ydata, args
 
 
+def _unknown_option_names(names: set[str] | frozenset[str]) -> set[str]:
+    """The ``fit`` keywords that no NLSQ entry point accepts, such as typos.
+
+    Parameters
+    ----------
+    names : set of str
+        Keyword names the caller passed to ``fit``.
+
+    Returns
+    -------
+    set of str
+        Names in no ``curve_fit`` or ``least_squares`` signature. Names starting
+        with ``_`` are the library's own markers.
+    """
+    # fit() reads memory_limit_gb itself; nan_policy is read from **kwargs
+    known = {"memory_limit_gb", "nan_policy"}
+    for entry in (curve_fit, CurveFit.curve_fit, LeastSquares.least_squares):
+        known |= inspect.signature(entry).parameters.keys()
+    return {name for name in names - known if not name.startswith("_")}
+
+
 def _reject_options_ignored_by_hybrid(
-    kwargs: dict[str, Any], ignored: set[str] | frozenset[str] = frozenset()
+    kwargs: dict[str, Any],
+    ignored: set[str] | frozenset[str] = frozenset(),
+    passed: set[str] | frozenset[str] = frozenset(),
 ) -> None:
     """Fail loudly on options the hybrid streaming engine cannot honour.
 
@@ -2379,7 +2397,8 @@ def _reject_options_ignored_by_hybrid(
     ``data_mask`` and ``nan_policy='omit'`` would otherwise be silently dropped;
     so would the output options, because the engine always computes pcov and
     these routes return a CurveFitResult. ``args`` raises, as in ``curve_fit``;
-    ``kwargs`` and the ``ignored`` option names (tolerances etc.) only warn.
+    ``kwargs``, the ``ignored`` option names (tolerances etc.) and unknown names
+    among the caller's ``passed`` keywords only warn.
     """
     if not kwargs.get("compute_covariance", True):
         raise ValueError(
@@ -2408,17 +2427,21 @@ def _reject_options_ignored_by_hybrid(
         raise ValueError("'args' is not a supported keyword argument.")
     warn_ignored_call_args(None, kwargs.get("kwargs"))
     # options other routes implement; a truthy one here would be dropped silently
-    ignored = set(ignored) | {
-        name
-        for name in ("auto_bounds", "compute_diagnostics", "fallback", "stability")
-        if kwargs.get(name)
-    }
+    ignored = (
+        set(ignored)
+        | _unknown_option_names(passed)
+        | {
+            name
+            for name in ("auto_bounds", "compute_diagnostics", "fallback", "stability")
+            if kwargs.get(name)
+        }
+    )
     if ignored:
         warnings.warn(
             f"The hybrid streaming workflow ignores {sorted(ignored)}; configure "
             "HybridStreamingConfig instead.",
             OptimizeWarning,
-            stacklevel=4,
+            skip_file_prefixes=_NLSQ_DIR,
         )
 
 
@@ -3281,27 +3304,13 @@ def _run_fallback_optimization(
 
 def _prepare_optimizer_options(
     kwargs: dict[str, Any],
-    max_jacobian_elements_for_svd: int,
-    compute_diagnostics: bool,
-    diagnostics_level: DiagnosticLevel,
-    diagnostics_config: DiagnosticsConfig | None,
 ) -> tuple[int | None, bool, dict[str, Any] | None]:
-    """Extract and prepare optimizer options from kwargs.
+    """Take the ``CurveFit`` constructor options out of ``kwargs``.
 
     Parameters
     ----------
     kwargs : dict
         Keyword arguments (will be modified to remove extracted options).
-    max_jacobian_elements_for_svd : int
-        Maximum Jacobian elements for SVD computation.
-    compute_diagnostics : bool
-        Whether to compute diagnostics.
-    diagnostics_level : DiagnosticLevel
-        Level of diagnostics to compute. A non-default level overrides
-        ``diagnostics_config.level``.
-    diagnostics_config : DiagnosticsConfig or None
-        Diagnostics configuration. Registered diagnostic plugins run
-        automatically and appear in ``result.diagnostics.plugin_results``.
 
     Returns
     -------
@@ -3315,12 +3324,6 @@ def _prepare_optimizer_options(
     flength = kwargs.pop("flength", None)
     use_dynamic_sizing = kwargs.pop("use_dynamic_sizing", False)
     cache_config = kwargs.pop("cache_config", None)
-
-    # Pass diagnostics parameters through kwargs if requested
-    if compute_diagnostics:
-        kwargs["compute_diagnostics"] = True
-        kwargs["diagnostics_level"] = diagnostics_level
-        kwargs["diagnostics_config"] = diagnostics_config
 
     return flength, use_dynamic_sizing, cache_config
 
@@ -3826,8 +3829,6 @@ def curve_fit(
             args,
             kwargs,
         )
-        # Re-extract p0 in case it was updated
-        p0 = _extract_p0_from_args(args, kwargs)
 
     route_opts = _route_options(
         compute_diagnostics,
@@ -3920,13 +3921,8 @@ def curve_fit(
         )
 
     # Standard path without fallback or multi-start
-    flength, use_dynamic_sizing, cache_config = _prepare_optimizer_options(
-        kwargs,
-        max_jacobian_elements_for_svd,
-        compute_diagnostics,
-        diagnostics_level,
-        diagnostics_config,
-    )
+    kwargs.update(route_opts)
+    flength, use_dynamic_sizing, cache_config = _prepare_optimizer_options(kwargs)
 
     # Create CurveFit instance with appropriate parameters
     jcf = CurveFit(
@@ -4495,7 +4491,7 @@ class CurveFit:
             warnings.warn(
                 f"{method} does not support {ignored}; the argument(s) are ignored.",
                 UserWarning,
-                stacklevel=3,
+                skip_file_prefixes=_NLSQ_DIR,
             )
 
     def _curve_fit_hybrid_streaming(
