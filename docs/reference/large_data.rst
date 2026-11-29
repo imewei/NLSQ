@@ -42,7 +42,7 @@ The older chunked, precision-weighted (GLS) fit is still available with
 
 - ``memory_limit_gb``: Maximum GPU memory to use
 - ``chunk_size``: Override automatic chunk sizing
-- ``progress``: Show progress bar during fitting
+- ``show_progress``: Show progress bar during fitting
 
 **Example:**
 
@@ -149,7 +149,9 @@ uses exact streaming when the call is eligible:
   ``check_finite``, ``show_progress``, ``absolute_sigma``, ``memory_limit_gb``, and the keyword arguments ``ftol``,
   ``xtol``, ``gtol``, ``max_nfev`` (full-data passes, default
   ``100 * len(p0)``) and ``n_points`` (chunk factories only). Any other
-  keyword argument raises ``TypeError``.
+  keyword argument raises ``TypeError``. ``p0="auto"`` needs in-memory arrays:
+  with a lazy source or a chunk factory it raises ``ValueError``, so pass an
+  explicit ``p0``.
 - **Weights:** a 1-D or scalar ``sigma`` divides residuals and Jacobian rows, as
   in ``curve_fit``; a negative nonzero value acts as its magnitude. A ``sigma``
   that is 2-D (correlated errors), of the wrong length, non-finite or zero raises

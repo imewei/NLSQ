@@ -1,13 +1,13 @@
 Large Datasets
 ==============
 
-NLSQ automatically handles datasets from hundreds to 100M+ points using
-memory-aware strategies. You don't need to change your code.
+NLSQ handles datasets from hundreds to 100M+ points. The same ``fit`` call
+works at every size.
 
 Automatic Handling
 ------------------
 
-NLSQ automatically selects the best strategy:
+``fit`` picks the engine by point count:
 
 .. code-block:: python
 
@@ -16,14 +16,14 @@ NLSQ automatically selects the best strategy:
    # Same code works for any size
    popt, pcov = fit(model, x, y, p0=[...])
 
-   # 100 points: STANDARD (in-memory)
-   # 1M points: CHUNKED (Jacobian chunking)
-   # 100M points: STREAMING (batch processing)
+   # below 1M points: curve_fit (in memory)
+   # 1M points and above: exact full-data streaming
 
 Memory Strategy Selection
 -------------------------
 
-The system analyzes data size vs available memory:
+With ``workflow="auto"``, ``fit`` instead selects a strategy from the data size
+and the available memory:
 
 .. list-table::
    :header-rows: 1
@@ -45,7 +45,7 @@ The system analyzes data size vs available memory:
 Monitoring Memory Usage
 -----------------------
 
-Check what strategy NLSQ selects:
+Check what strategy ``workflow="auto"`` selects:
 
 .. code-block:: python
 
@@ -61,17 +61,16 @@ Check what strategy NLSQ selects:
    print(f"Strategy: {strategy}")
 
    # Fit
-   popt, pcov = fit(model, x, y, p0=[...])
+   popt, pcov = fit(model, x, y, p0=[...], workflow="auto")
 
 Memory Override
 ---------------
 
-Force a specific memory limit:
+Set the memory limit that ``workflow="auto"`` selects the strategy from:
 
 .. code-block:: python
 
-   # Force chunked/streaming by limiting memory
-   popt, pcov = fit(model, x, y, p0=[...], memory_limit_gb=4.0)
+   popt, pcov = fit(model, x, y, p0=[...], workflow="auto", memory_limit_gb=4.0)
 
    # Useful when:
    # - Running alongside other processes
@@ -181,7 +180,7 @@ GPUs run large fits faster than the CPU:
 .. code-block:: python
 
    # Install JAX with CUDA
-   # pip install jax[cuda12_pip]
+   # pip install "jax[cuda12-local]"
 
    from nlsq import fit
 

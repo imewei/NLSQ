@@ -110,7 +110,7 @@ class FitConfig:
     absolute_sigma: bool = False
     check_finite: bool = True
     auto_bounds: bool = False
-    # Hybrid-streaming-only controls: carried for reporting, not used by fit().
+    # Hybrid-streaming controls: carried for reporting, never passed to fit().
     normalize: bool = True
     warmup_iterations: int = 200
     defense_preset: str | None = None
@@ -340,13 +340,13 @@ _hook_state = {"previous": warnings.showwarning}
 def install_warning_hook() -> None:
     """Route a collecting thread's warnings to its fit; idempotent, never undone.
 
-    One process-wide ``showwarning`` hook plus two permanent "always" filters
-    (``OptimizeWarning`` and anything attributed to ``nlsq.*``, so a repeated
-    fit warns again). Nothing here is restored later, so it cannot interleave
-    badly with the ``catch_warnings`` blocks other threads (pyqtgraph, the
-    results page) enter and leave while a fit runs. If something else swapped
-    the hook out (a ``catch_warnings`` block that was entered before this ran),
-    the next call reinstalls it.
+    One process-wide ``showwarning`` hook plus three permanent "always" filters
+    (``OptimizeWarning``, anything attributed to ``nlsq.*`` and ignored-argument
+    messages, so a repeated fit warns again). Nothing here is restored later, so
+    it cannot interleave badly with the ``catch_warnings`` blocks other threads
+    (pyqtgraph, the results page) enter and leave while a fit runs. If something
+    else swapped the hook out (a ``catch_warnings`` block that was entered before
+    this ran), the next call reinstalls it.
     """
     with _hook_lock:
         if warnings.showwarning is not _warning_hook:
@@ -356,7 +356,9 @@ def install_warning_hook() -> None:
         if warnings.filters[: len(_hook_filters)] != _hook_filters or not _hook_filters:
             warnings.filterwarnings("always", category=OptimizeWarning)
             warnings.filterwarnings("always", module=r"nlsq\.")
-            _hook_filters[:] = warnings.filters[:2]  # in list order, for the guard
+            # attributed to the caller's line, which may lie outside nlsq
+            warnings.filterwarnings("always", message=r".*argument\(s\) are ignored")
+            _hook_filters[:] = warnings.filters[:3]  # in list order, for the guard
 
 
 @contextlib.contextmanager
@@ -488,8 +490,8 @@ def _note_ignored_streaming_controls(config: FitConfig, notes: list[str]) -> Non
     ]
     if ignored:
         notes.append(
-            f"{', '.join(ignored)} apply only to hybrid-streaming runs and "
-            "are not used by this fit"
+            f"{', '.join(ignored)}: not used; the GUI does not pass "
+            "hybrid-streaming or defense settings to any fit"
         )
 
 
@@ -631,7 +633,7 @@ def execute_fit(
     if config.chunk_size != FitConfig().chunk_size:
         notes.append("chunk size is not configurable here and was ignored")
 
-    # Streaming/defense controls only configure hybrid-streaming runs.
+    # Streaming/defense controls are never passed to fit(), whatever it selects.
     _note_ignored_streaming_controls(config, notes)
 
     # Add method if not auto-selecting

@@ -76,7 +76,9 @@ popt, pcov = fit(
     sampler="lhs",  # "lhs", "sobol", or "halton"
 )
 
-# workflow='hpc' - For HPC cluster jobs with checkpointing
+# workflow='hpc' - checkpoint/resume (CMA-ES route only)
+from nlsq.global_optimization import CMAESConfig
+
 popt, pcov = fit(
     model,
     x,
@@ -84,7 +86,12 @@ popt, pcov = fit(
     p0=p0,
     bounds=bounds,
     workflow="hpc",
+    method="cmaes",
+    cmaes_config=CMAESConfig(restart_strategy="none"),
     checkpoint_dir="/scratch/my_job/checkpoints",
+    run_id="run-1",
+    model_id="model-v1",
+    seed=42,
 )
 ```
 

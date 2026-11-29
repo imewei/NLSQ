@@ -199,10 +199,11 @@ def main():
         # Layer 1: Stricter warm start threshold
         enable_warm_start_detection=True,
         warm_start_threshold=0.005,  # 0.5% instead of 1%
-        # Layer 2: More conservative learning rates
+        # Layer 2: More conservative L-BFGS step sizes
         enable_adaptive_warmup_lr=True,
-        warmup_lr_refinement=1e-7,
-        warmup_lr_careful=1e-6,
+        lbfgs_exploration_step_size=0.05,
+        lbfgs_careful_step_size=0.2,
+        lbfgs_refinement_step_size=0.5,
         # Layer 3: Tighter cost tolerance
         enable_cost_guard=True,
         cost_increase_tolerance=0.02,  # 2% instead of 5%
@@ -213,7 +214,7 @@ def main():
 
     print("Custom config:")
     print(f"  warm_start_threshold: {custom_config.warm_start_threshold}")
-    print(f"  warmup_lr_refinement: {custom_config.warmup_lr_refinement}")
+    print(f"  lbfgs_refinement_step_size: {custom_config.lbfgs_refinement_step_size}")
     print(f"  cost_increase_tolerance: {custom_config.cost_increase_tolerance}")
     print(f"  max_warmup_step_size: {custom_config.max_warmup_step_size}")
 

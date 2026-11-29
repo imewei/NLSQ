@@ -131,6 +131,7 @@ validation:
 # │ gaussian           │ amp*exp(-(x-mu)²/(2σ²))     │ amp, mu, sigma           │
 # │ sigmoid            │ L/(1+exp(-k*(x-x0))) + b    │ L, x0, k, b              │
 # │ power_law          │ a*x^b                       │ a, b                     │
+# │ lorentzian         │ amp/(1+((x-x0)/gamma)²)     │ amp, x0, gamma           │
 # │ polynomial(N)      │ cN*x^N + ... + c1*x + c0    │ cN, ..., c1, c0 (np.polyval order) │
 # └─────────────────────────────────────────────────────────────────────────────┘
 

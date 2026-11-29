@@ -41,7 +41,7 @@ Issue: ``ImportError: JAX requires NumPy >= 1.21``
 
 .. code:: bash
 
-   pip install --upgrade numpy>=1.21
+   pip install --upgrade "numpy>=1.21"
    pip install --upgrade jax jaxlib
 
 Issue: CUDA version mismatch
@@ -59,7 +59,7 @@ Issue: CUDA version mismatch
 
    # Uninstall and reinstall with matching versions
    pip uninstall jax jaxlib
-   pip install "jax[cuda12_pip]" -f https://storage.googleapis.com/jax-releases/jax_cuda_releases.html
+   pip install "jax[cuda12-local]"  # or "jax[cuda13-local]"
 
    # Or for CPU only:
    pip install "jax[cpu]"
@@ -101,10 +101,10 @@ Issue: No GPU detected (using CPU instead)
 .. code:: bash
 
    # For CUDA 12.x
-   pip install --upgrade "jax[cuda12_pip]" -f https://storage.googleapis.com/jax-releases/jax_cuda_releases.html
+   pip install --upgrade "jax[cuda12-local]"
 
-   # For CUDA 11.x
-   pip install --upgrade "jax[cuda11_pip]" -f https://storage.googleapis.com/jax-releases/jax_cuda_releases.html
+   # For CUDA 13.x
+   pip install --upgrade "jax[cuda13-local]"
 
 3. **Check CUDA environment variables:**
 
@@ -193,44 +193,30 @@ Issue: GPU slower than CPU
 
 **Or benchmark both:**
 
-.. code:: python
+JAX reads the platform setting when it is imported, so run the script twice:
 
-   import time
+.. code:: bash
 
-   # CPU timing
-   os.environ["JAX_PLATFORM_NAME"] = "cpu"
-   start = time.time()
-   popt_cpu, _ = curve_fit(model, x, y, p0=[2, 1])
-   cpu_time = time.time() - start
-
-   # GPU timing
-   os.environ["JAX_PLATFORM_NAME"] = "gpu"
-   start = time.time()
-   popt_gpu, _ = curve_fit(model, x, y, p0=[2, 1])
-   gpu_time = time.time() - start
-
-   print(f"CPU: {cpu_time:.3f}s, GPU: {gpu_time:.3f}s")
+   JAX_PLATFORMS=cpu python bench.py
+   JAX_PLATFORMS=cuda python bench.py
 
 --------------
 
 Convergence Problems
 --------------------
 
-Issue: ``RuntimeError: Optimal parameters not found``
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Issue: ``OptimizeWarning: Optimal parameters not found``
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-**Cause:** Optimization failed to converge
+**Cause:** Optimization failed to converge. ``curve_fit`` warns and returns a
+result with ``success=False``.
 
 **Diagnosis:**
 
 .. code:: python
 
-   try:
-       popt, pcov = curve_fit(model, x, y, p0=[2, 1])
-   except RuntimeError as e:
-       print(f"Error: {e}")
-       # Get more details
-       result = curve_fit(model, x, y, p0=[2, 1], full_output=True)
+   result = curve_fit(model, x, y, p0=[2, 1])
+   if not result.success:
        print(f"Status: {result.status}")
        print(f"Message: {result.message}")
 
@@ -273,7 +259,7 @@ Issue: ``RuntimeError: Optimal parameters not found``
 .. code:: python
 
    popt, pcov = curve_fit(
-       model, x, y, p0=[2, 1], max_nfev=10000  # Default: 100 * (n_params + 1)
+       model, x, y, p0=[2, 1], max_nfev=10000  # Default: 100 * n_params
    )
 
 5. **Scale your data:**
@@ -289,6 +275,7 @@ Issue: ``RuntimeError: Optimal parameters not found``
    popt, pcov = curve_fit(model, x_scaled, y_scaled, p0=[2, 1])
 
    # Unscale results
+   popt = np.array(popt)  # writable copy
    popt[0] = popt[0] / 1e10  # Unscale amplitude parameter
 
 Issue: Fit converges but results are wrong
@@ -351,6 +338,10 @@ Issue: Covariance matrix has ``inf`` or ``nan``
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 **Cause:** Jacobian is singular or near-singular
+
+A rank-deficient fit may instead return a finite ``pcov`` with an
+``OptimizeWarning`` (``Jacobian is rank-deficient``); the uncertainties of the
+affected parameters are not meaningful.
 
 **Solutions:**
 
@@ -518,13 +509,7 @@ Issue: ``MemoryError`` during fit
    )
    popt, pcov = result.x, result.pcov
 
-2. **Use minibatch solver:**
-
-.. code:: python
-
-   popt, pcov = curve_fit(model, x, y, p0=[2, 1], solver="minibatch", batch_size=50_000)
-
-3. **Use streaming optimizer for very large datasets:**
+2. **Use streaming optimizer for very large datasets:**
 
 .. code:: python
 
@@ -591,7 +576,7 @@ Issue: Ill-conditioned Jacobian
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 **Symptoms:** - Large uncertainty estimates - Covariance matrix has very
-large or very small values - Warning: “Covariance cannot be estimated”
+large or very small values - Warning: “Covariance of the parameters could not be estimated”
 
 **Solutions:**
 
@@ -647,24 +632,17 @@ diagnosis of the model's Jacobian conditioning.
 API and Usage Errors
 --------------------
 
-Issue: ``TypeError: curve_fit() got an unexpected keyword argument``
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Issue: ``Ignoring unknown keyword argument(s)``
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-**Cause:** Using SciPy-specific arguments in NLSQ
+**Cause:** Using an argument that NLSQ does not have
 
-**Solution:**
+**Solution:** ``full_output=True`` works as in SciPy. SciPy's LM-only
+``epsfcn``, ``factor`` and ``diag`` are ignored with an ``OptimizeWarning``;
+remove them.
 
-.. code:: python
-
-   # SciPy-only arguments (not supported in NLSQ):
-   # - full_output (use return_eval=True instead)
-   # - epsfcn, factor, diag (LM-specific)
-
-   # NLSQ equivalent:
-   popt, pcov = curve_fit(model, x, y, return_eval=False)  # Instead of full_output=False
-
-Issue: ``ValueError: p0 must be a 1-D array``
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Issue: ``ValueError: `p0` must have at most 1 dimension``
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 **Cause:** Incorrect p0 format
 
@@ -784,7 +762,7 @@ Diagnostic Flowchart
      │
      ├─> ImportError/ModuleNotFoundError ──> Installation Issues
      │
-     ├─> RuntimeError: "not found" ─────────> Convergence Problems
+     ├─> OptimizeWarning: "not found" ──────> Convergence Problems
      │
      ├─> MemoryError/OOM ───────────────────> Memory Issues
      │
@@ -864,7 +842,7 @@ Quick Reference: Common Solutions
 Problem              Quick Fix
 ==================== =================================
 Import error         ``pip install nlsq``
-No GPU               ``pip install "jax[cuda12_pip]"``
+No GPU               ``pip install "jax[cuda12-local]"``
 Out of memory        Use ``fit_large_dataset()``
 Slow first fit       Use ``CurveFit()`` class
 Convergence failure  Better ``p0``, set ``bounds``

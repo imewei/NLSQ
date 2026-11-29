@@ -119,11 +119,11 @@ class TestStabilityCheckMode:
 
 
 class TestStabilityAutoMode:
-    """Test stability='auto' mode (check and fix)."""
+    """Test stability='auto' mode (reports, modifies nothing)."""
 
     @pytest.mark.serial
-    def test_auto_mode_fixes_ill_conditioned(self):
-        """Test that stability='auto' mode fixes ill-conditioned data.
+    def test_auto_mode_reports_ill_conditioned(self):
+        """Test that stability='auto' reports ill-conditioned data unchanged.
 
         Marked serial: same flake and investigation as
         TestStabilityCheckMode.test_check_mode_with_warnings above.
@@ -136,15 +136,74 @@ class TestStabilityAutoMode:
         with _capture_minpack_log() as records:
             result = curve_fit(lambda x, a, b: a * x + b, x, y, p0=p0, stability="auto")
 
-        # Should have info logs about applied fixes
+        # The log must say nothing was changed, not claim a fix
         info_messages = [r.getMessage() for r in records if r.levelno == logging.INFO]
-        assert any("fix" in msg.lower() for msg in info_messages)
+        assert any("data and p0 are not modified" in msg for msg in info_messages)
 
         # Should converge successfully
         assert result.x is not None
         assert result.success
 
-    def test_auto_mode_fixes_nan_data(self):
+    @pytest.mark.serial
+    def test_auto_mode_lists_the_same_issues_as_check(self):
+        """Both modes warn about each issue; serial for the flake noted above."""
+        x = np.linspace(0, 1e6, 100)
+        y = 2.0 * x + 1.0
+        warned = {}
+        for mode in ("check", "auto"):
+            with _capture_minpack_log() as records:
+                curve_fit(
+                    lambda x, a, b: a * x + b,
+                    x,
+                    y,
+                    p0=[2.0, 1.0],
+                    stability=mode,
+                    rescale_data=False,
+                )
+            warned[mode] = [
+                r.getMessage() for r in records if r.levelno == logging.WARNING
+            ]
+
+        assert any(msg.startswith("  [") for msg in warned["check"])
+        assert warned["auto"] == warned["check"]
+
+    @pytest.mark.serial
+    @pytest.mark.parametrize("mode", ["check", "auto"])
+    def test_warning_severity_issue_is_listed(self, mode):
+        """A report that is not critical is listed too; serial for the log capture."""
+        x = np.linspace(0, 10, 100)
+        with _capture_minpack_log() as records:
+            curve_fit(
+                lambda x, a, b: a * x + b,
+                x,
+                2 * x + 1,
+                p0=[1e-6, 1e6],
+                stability=mode,
+            )
+
+        assert any(
+            r.levelno == logging.WARNING
+            and r.getMessage().startswith("  [WARNING] Parameter scales")
+            for r in records
+        )
+
+    def test_auto_mode_leaves_data_and_p0_alone(self):
+        from nlsq.core.minpack import _apply_stability_checks
+
+        x = np.linspace(0, 10, 100)
+        y = 2.0 * x + 1.0
+        p0 = [1e-6, 1e6]  # would trigger p0 normalization
+        kwargs = {"p0": p0}
+
+        x_out, y_out, _ = _apply_stability_checks(
+            x, y, p0, lambda x, a, b: a * x + b, "auto", True, (), kwargs
+        )
+
+        np.testing.assert_array_equal(x_out, x)
+        np.testing.assert_array_equal(y_out, y)
+        np.testing.assert_array_equal(kwargs["p0"], [1e-6, 1e6])
+
+    def test_auto_mode_rejects_nan_data(self):
         """stability='auto' must not impute NaN; nan_policy/check_finite owns it."""
         x = np.linspace(0, 10, 100)
         y = 2.0 * x + 1.0
@@ -153,7 +212,7 @@ class TestStabilityAutoMode:
         with pytest.raises(ValueError, match="infs or NaNs"):
             curve_fit(lambda x, a, b: a * x + b, x, y, p0=[2.0, 1.0], stability="auto")
 
-    def test_auto_mode_fixes_inf_data(self):
+    def test_auto_mode_rejects_inf_data(self):
         """stability='auto' must not impute Inf; nan_policy/check_finite owns it."""
         x = np.linspace(0, 10, 100)
         x[10] = np.inf  # Introduce Inf
@@ -162,13 +221,13 @@ class TestStabilityAutoMode:
         with pytest.raises(ValueError, match="infs or NaNs"):
             curve_fit(lambda x, a, b: a * x + b, x, y, p0=[2.0, 1.0], stability="auto")
 
-    def test_auto_mode_fixes_parameter_scales(self):
-        """Test that stability='auto' mode fixes parameter scale mismatches."""
+    def test_auto_mode_accepts_parameter_scales(self):
+        """Test that stability='auto' mode still fits with mismatched p0 scales."""
         x = np.linspace(0, 10, 100)
         y = 2.0 * x + 1.0
         p0 = [1e-6, 1e6]  # Huge scale mismatch
 
-        # Should succeed with auto fix
+        # Should succeed with p0 used as given
         result = curve_fit(lambda x, a, b: a * x + b, x, y, p0=p0, stability="auto")
 
         assert result.x is not None

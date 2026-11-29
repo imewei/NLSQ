@@ -164,7 +164,8 @@ class InMemory:
         Reserved: data rescaling is currently disabled in ``curve_fit``; with
         ``stability="auto"`` it only warns when rescaling would have applied.
     max_jacobian_elements_for_svd : int
-        Largest Jacobian size for which SVD checks are run.
+        Forwarded to ``curve_fit``, where it has no effect: ``curve_fit`` does
+        not run the Jacobian guard, and warns about a non-default value.
     multistart : Multistart
         Multi-start settings (disabled by default).
     options : Mapping

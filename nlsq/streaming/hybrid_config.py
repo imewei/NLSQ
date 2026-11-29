@@ -5,11 +5,17 @@ that combines parameter normalization, L-BFGS warmup, streaming Gauss-Newton, an
 exact covariance computation.
 """
 
+import dataclasses
+import warnings
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 
+from nlsq.core.covariance import _NLSQ_DIR
 from nlsq.streaming.validators import (
     coerce_integral_fields,
     validate_cg_config,
@@ -51,6 +57,51 @@ _INT_FIELDS = (
     "batches_per_round",
 )
 
+# never read by the optimizer: name -> (default, field that does the job)
+_DEPRECATED_RATES = {
+    "warmup_lr_refinement": (1e-6, "lbfgs_refinement_step_size"),
+    "warmup_lr_careful": (1e-5, "lbfgs_careful_step_size"),
+}
+# frames a deprecation warning skips; no ".py", which would not match on 3.13
+_WARN_SKIP = (*_NLSQ_DIR, dataclasses.__file__.removesuffix(".py"))
+# set while the library copies or re-checks a config: the caller was already warned
+_rechecking: ContextVar[bool] = ContextVar("nlsq_hybrid_config_recheck", default=False)
+
+
+@contextmanager
+def quiet_recheck() -> Iterator[None]:
+    """Run a config's checks again without repeating its deprecation warnings.
+
+    Yields
+    ------
+    None
+        While active, ``HybridStreamingConfig`` validates but does not warn.
+    """
+    token = _rechecking.set(True)
+    try:
+        yield
+    finally:
+        _rechecking.reset(token)
+
+
+def replace_config(config: Any, **changes: Any) -> Any:
+    """``dataclasses.replace`` for the library's own copies of a config.
+
+    Parameters
+    ----------
+    config : HybridStreamingConfig
+        The config to copy.
+    **changes : Any
+        Fields to replace in the copy.
+
+    Returns
+    -------
+    HybridStreamingConfig
+        The copy, made without repeating the caller's deprecation warnings.
+    """
+    with quiet_recheck():
+        return dataclasses.replace(config, **changes)
+
 
 @dataclass(slots=True)
 class HybridStreamingConfig:
@@ -89,6 +140,20 @@ class HybridStreamingConfig:
     warmup_learning_rate : float, default=0.001
         Legacy warmup step size retained for backward compatibility.
         L-BFGS warmup uses ``lbfgs_initial_step_size`` and adaptive step sizes.
+
+    warmup_lr_refinement : float, default=1e-6
+        Deprecated, not read by the optimizer; use ``lbfgs_refinement_step_size``.
+        A non-default value passed to the constructor raises a ``FutureWarning``;
+        assigning the attribute later does not.
+
+    warmup_lr_careful : float, default=1e-5
+        Deprecated, not read by the optimizer; use ``lbfgs_careful_step_size``.
+        A non-default value passed to the constructor raises a ``FutureWarning``;
+        assigning the attribute later does not.
+
+        With ``enable_adaptive_warmup_lr=True``, setting either deprecated rate
+        also requires ``warmup_lr_refinement <= warmup_lr_careful <=
+        warmup_learning_rate``.
 
     loss_plateau_threshold : float, default=1e-4
         Relative loss improvement threshold for plateau detection.
@@ -360,11 +425,10 @@ class HybridStreamingConfig:
 
     # Layer 2: Adaptive Step Size - scale step size based on initial loss quality
     enable_adaptive_warmup_lr: bool = True
-    # warmup_lr_refinement / warmup_lr_careful are validated but not read by the
-    # hybrid engine: Layer 2 picks its step from the lbfgs_*_step_size fields.
-    warmup_lr_refinement: float = 1e-6  # For relative_loss < 0.1 (excellent)
-    warmup_lr_careful: float = 1e-5  # For relative_loss < 1.0 (good)
-    # warmup_learning_rate (0.001) used for relative_loss >= 1.0 (poor)
+    # Deprecated: validated when set (against warmup_learning_rate too) but not read
+    # by the hybrid engine; Layer 2 picks its step from the lbfgs_*_step_size fields.
+    warmup_lr_refinement: float = 1e-6
+    warmup_lr_careful: float = 1e-5
 
     # Layer 3: Cost-Increase Guard - abort if loss increases during warmup
     enable_cost_guard: bool = True
@@ -537,11 +601,19 @@ class HybridStreamingConfig:
             # Validate gradient clipping
             validate_gradient_clip(self.gradient_clip_value)
 
+            # Layer 2 checks only order the deprecated rates, so a caller who set
+            # neither must not be held to their defaults
+            deprecated_rate_set = any(
+                getattr(self, name) != default
+                for name, (default, _) in _DEPRECATED_RATES.items()
+            )
+
             # Validate 4-layer defense strategy
             validate_defense_layer_config(
                 enable_warm_start=self.enable_warm_start_detection,
                 warm_start_threshold=self.warm_start_threshold,
-                enable_adaptive_lr=self.enable_adaptive_warmup_lr,
+                enable_adaptive_lr=self.enable_adaptive_warmup_lr
+                and deprecated_rate_set,
                 lr_refinement=self.warmup_lr_refinement,
                 lr_careful=self.warmup_lr_careful,
                 lr_default=self.warmup_learning_rate,
@@ -583,13 +655,25 @@ class HybridStreamingConfig:
         # Validators accept integral floats (100.0); downstream code needs int.
         coerce_integral_fields(self, _INT_FIELDS)
 
+        if _rechecking.get():
+            return
+        for name, (default, successor) in _DEPRECATED_RATES.items():
+            if getattr(self, name) != default:
+                warnings.warn(
+                    f"{name} is deprecated and has no effect; set {successor} instead.",
+                    FutureWarning,
+                    # 3: past the generated __init__; the prefix skips our own frames
+                    stacklevel=3,
+                    skip_file_prefixes=_WARN_SKIP,
+                )
+
     @classmethod
     def aggressive(cls):
         """Create aggressive profile: faster convergence with L-BFGS, looser tolerances.
 
-        Note: the ``warmup_lr_*`` / ``warmup_learning_rate`` values set here are
-        inert for the L-BFGS warmup (its step sizes come from the
-        ``lbfgs_*_step_size`` fields, which this preset leaves at their defaults).
+        Note: the ``warmup_learning_rate`` value set here is inert for the L-BFGS
+        warmup (its step sizes come from the ``lbfgs_*_step_size`` fields, which
+        this preset leaves at their defaults).
 
         This preset prioritizes speed over robustness:
         - L-BFGS warmup with reduced iterations (50 vs 300 with Adam)
@@ -629,9 +713,9 @@ class HybridStreamingConfig:
     def conservative(cls):
         """Create conservative profile: slower but robust, tighter tolerances.
 
-        Note: the ``warmup_lr_*`` / ``warmup_learning_rate`` values set here are
-        inert for the L-BFGS warmup (its step sizes come from the
-        ``lbfgs_*_step_size`` fields, which this preset leaves at their defaults).
+        Note: the ``warmup_learning_rate`` value set here is inert for the L-BFGS
+        warmup (its step sizes come from the ``lbfgs_*_step_size`` fields, which
+        this preset leaves at their defaults).
 
         This preset prioritizes solution quality over speed:
         - L-BFGS warmup with conservative iterations
@@ -754,14 +838,13 @@ class HybridStreamingConfig:
     def defense_strict(cls):
         """Create strict defense layer profile for near-optimal scenarios.
 
-        Note: the ``warmup_lr_*`` / ``warmup_learning_rate`` values set here are
-        inert for the L-BFGS warmup (its step sizes come from the
-        ``lbfgs_*_step_size`` fields, which this preset leaves at their defaults).
+        Note: the ``warmup_learning_rate`` value set here is inert for the L-BFGS
+        warmup (its step sizes come from the ``lbfgs_*_step_size`` fields, which
+        this preset leaves at their defaults).
 
         This preset maximizes protection against divergence when initial
         parameters are expected to be close to optimal (warm starts, refinement):
         - Very low warm start threshold (triggers at 1% relative loss)
-        - Ultra-conservative learning rates for refinement
         - Very tight cost guard tolerance (5% increase aborts)
         - Very small step clipping for stability
 
@@ -794,9 +877,7 @@ class HybridStreamingConfig:
             enable_step_clipping=True,
             # Layer 1: Very low threshold (1% relative loss triggers warm start)
             warm_start_threshold=0.01,
-            # Layer 2: Ultra-conservative LR progression
-            warmup_lr_refinement=1e-7,
-            warmup_lr_careful=1e-6,
+            # Layer 2: legacy rate, inert (see the Note above)
             warmup_learning_rate=0.0005,
             # Layer 3: Very tight cost guard (5% increase aborts)
             cost_increase_tolerance=0.05,
@@ -811,14 +892,13 @@ class HybridStreamingConfig:
     def defense_relaxed(cls):
         """Create relaxed defense layer profile for exploration-heavy scenarios.
 
-        Note: the ``warmup_lr_*`` / ``warmup_learning_rate`` values set here are
-        inert for the L-BFGS warmup (its step sizes come from the
-        ``lbfgs_*_step_size`` fields, which this preset leaves at their defaults).
+        Note: the ``warmup_learning_rate`` value set here is inert for the L-BFGS
+        warmup (its step sizes come from the ``lbfgs_*_step_size`` fields, which
+        this preset leaves at their defaults).
 
         This preset reduces defense layer sensitivity for problems where
         significant parameter exploration is needed:
         - Higher warm start threshold (50% relative loss needed to skip)
-        - More aggressive learning rates for exploration
         - Generous cost guard tolerance (50% increase allowed)
         - Larger step clipping for faster exploration
 
@@ -851,9 +931,7 @@ class HybridStreamingConfig:
             enable_step_clipping=True,
             # Layer 1: High threshold (50% relative loss triggers warm start)
             warm_start_threshold=0.5,
-            # Layer 2: Aggressive LR progression
-            warmup_lr_refinement=1e-5,
-            warmup_lr_careful=1e-4,
+            # Layer 2: legacy rate, inert (see the Note above)
             warmup_learning_rate=0.003,
             # Layer 3: Generous cost guard (50% increase allowed)
             cost_increase_tolerance=0.5,
@@ -905,6 +983,10 @@ class HybridStreamingConfig:
         - L-BFGS warmup with moderate iterations
         - Enabled checkpoints for long-running fits
 
+        Note: the ``warmup_learning_rate`` value set here is inert for the L-BFGS
+        warmup (its step sizes come from the ``lbfgs_*_step_size`` fields, which
+        this preset leaves at their defaults).
+
         Use this when:
         - Fitting physics-based models (spectroscopy, decay curves)
         - Numerical precision is important
@@ -930,9 +1012,7 @@ class HybridStreamingConfig:
             enable_step_clipping=True,
             # Layer 1: Moderate threshold
             warm_start_threshold=0.05,
-            # Layer 2: Balanced LR progression
-            warmup_lr_refinement=1e-6,
-            warmup_lr_careful=1e-5,
+            # Layer 2: legacy rate, inert (see the Note above)
             warmup_learning_rate=0.001,
             # Layer 3: Moderate cost guard
             cost_increase_tolerance=0.2,

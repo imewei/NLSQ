@@ -47,7 +47,8 @@ First Launch
 On first launch:
 
 1. The main window opens with the Data Loading page
-2. Default theme is light (toggle with Ctrl+T)
+2. The theme follows the system light/dark setting until you choose one
+   (toggle with Ctrl+T)
 3. Window position and size are saved for next launch
 
 Command Line Options
@@ -55,11 +56,8 @@ Command Line Options
 
 .. code-block:: bash
 
-   # Open a specific file
-   nlsq-gui /path/to/data.csv
-
    # Force dark theme
-   nlsq-gui --dark
+   nlsq-gui --theme dark
 
    # Show version
    nlsq-gui --version

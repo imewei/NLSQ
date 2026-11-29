@@ -26,7 +26,7 @@ Each workflow automatically selects the optimal memory strategy:
 |----------|--------------|--------------|-------------|
 | `standard` | Fits in memory | O(N) | Full in-memory computation |
 | `chunked` | Jacobian exceeds memory | O(chunk_size) | Memory-managed chunk processing |
-| `streaming` | Data exceeds memory | O(batch_size) | Mini-batch gradient descent |
+| `streaming` | Data exceeds memory | O(batch_size) | L-BFGS warmup + streaming Gauss-Newton |
 
 ```python
 from nlsq import fit
@@ -37,7 +37,9 @@ popt, pcov = fit(model, x, y, p0=p0, workflow="auto")
 # workflow='auto_global' - Global optimization (bounds required)
 popt, pcov = fit(model, x, y, p0=p0, bounds=bounds, workflow="auto_global")
 
-# workflow='hpc' - HPC with checkpointing
+# workflow='hpc' - checkpoint/resume (CMA-ES route only)
+from nlsq.global_optimization import CMAESConfig
+
 popt, pcov = fit(
     model,
     x,
@@ -45,7 +47,12 @@ popt, pcov = fit(
     p0=p0,
     bounds=bounds,
     workflow="hpc",
+    method="cmaes",
+    cmaes_config=CMAESConfig(restart_strategy="none"),
     checkpoint_dir="/scratch/checkpoints",
+    run_id="run-1",
+    model_id="model-v1",
+    seed=42,
 )
 ```
 
@@ -91,7 +98,9 @@ popt, pcov = fit(model, x, y, p0=p0, bounds=bounds, workflow="auto")
 # Auto-selects CMA-ES or Multi-Start based on parameter scale ratio
 popt, pcov = fit(model, x, y, p0=p0, bounds=bounds, workflow="auto_global", n_starts=10)
 
-# workflow='hpc' - For HPC cluster jobs with checkpointing
+# workflow='hpc' - checkpoint/resume (CMA-ES route only)
+from nlsq.global_optimization import CMAESConfig
+
 popt, pcov = fit(
     model,
     x,
@@ -99,7 +108,12 @@ popt, pcov = fit(
     p0=p0,
     bounds=bounds,
     workflow="hpc",
+    method="cmaes",
+    cmaes_config=CMAESConfig(restart_strategy="none"),
     checkpoint_dir="/scratch/my_job/checkpoints",
+    run_id="run-1",
+    model_id="model-v1",
+    seed=42,
     checkpoint_interval=10,
 )
 

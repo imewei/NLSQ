@@ -13,7 +13,7 @@ Overview
 
 NLSQ uses GitHub Actions for automated testing, code quality checks, and deployments:
 
-- **Test Suite**: Automated testing on Python 3.12/3.13/3.14 (about 9,800 tests collected)
+- **Test Suite**: Automated testing on Python 3.12/3.13/3.14 (about 11,400 tests collected)
 - **Code Quality**: Pre-commit hooks, ruff, mypy
 - **Coverage**: Automated coverage reporting (target: 80%)
 

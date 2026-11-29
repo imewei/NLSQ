@@ -1,8 +1,8 @@
 """
 NLSQ Qt GUI Advanced Options Widget
 
-This widget provides tabbed interface for advanced fitting options
-including tolerances, multi-start, streaming, and defense layers.
+This widget provides tabbed interface for advanced fitting options:
+tolerances and multi-start.
 """
 
 from __future__ import annotations
@@ -17,8 +17,6 @@ from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QFormLayout,
     QGroupBox,
-    QHBoxLayout,
-    QLabel,
     QSpinBox,
     QTabWidget,
     QVBoxLayout,
@@ -42,8 +40,6 @@ class AdvancedOptionsWidget(QWidget):
     Provides tabs for:
     - Termination criteria (gtol, ftol, xtol, max_iter)
     - Multi-start configuration
-    - Streaming options (chunk_size, normalize)
-    - Defense layers (layer toggles and thresholds)
     """
 
     # Signal emitted when options change
@@ -76,12 +72,6 @@ class AdvancedOptionsWidget(QWidget):
 
         # Multi-start tab
         self._tabs.addTab(self._create_multistart_tab(), "Multi-Start")
-
-        # Streaming tab
-        self._tabs.addTab(self._create_streaming_tab(), "Streaming")
-
-        # Defense layers tab
-        self._tabs.addTab(self._create_defense_tab(), "Defense Layers")
 
         layout.addWidget(self._tabs)
 
@@ -190,92 +180,6 @@ class AdvancedOptionsWidget(QWidget):
 
         return widget
 
-    def _create_streaming_tab(self) -> QWidget:
-        """Create the streaming options tab."""
-        widget = QWidget()
-        layout = QVBoxLayout(widget)
-
-        info_label = QLabel(
-            "Streaming mode is automatically enabled for large datasets (>500K points).",
-        )
-        info_label.setWordWrap(True)
-        info_label.setStyleSheet("color: gray;")
-        layout.addWidget(info_label)
-
-        # Options
-        form = QFormLayout()
-
-        # chunk_size
-        self._chunk_spin = QSpinBox()
-        self._chunk_spin.setRange(1, 10**9)
-        self._chunk_spin.setValue(10000)
-        self._chunk_spin.setSingleStep(1000)
-        self._chunk_spin.setToolTip("Number of points per chunk")
-        form.addRow("Chunk Size:", self._chunk_spin)
-
-        # normalize
-        self._normalize_check = QCheckBox("Normalize Parameters")
-        self._normalize_check.setChecked(True)
-        self._normalize_check.setToolTip("Normalize parameters for streaming")
-        form.addRow("", self._normalize_check)
-
-        # warmup_iterations
-        self._warmup_spin = QSpinBox()
-        self._warmup_spin.setRange(1, 10**6)
-        self._warmup_spin.setValue(200)
-        self._warmup_spin.setToolTip("Warmup iterations on first chunk")
-        form.addRow("Warmup Iterations:", self._warmup_spin)
-
-        layout.addLayout(form)
-        layout.addStretch()
-
-        return widget
-
-    def _create_defense_tab(self) -> QWidget:
-        """Create the defense layers tab."""
-        widget = QWidget()
-        layout = QVBoxLayout(widget)
-
-        info_label = QLabel(
-            "Defense layers provide stability for streaming optimization.",
-        )
-        info_label.setWordWrap(True)
-        info_label.setStyleSheet("color: gray;")
-        layout.addWidget(info_label)
-
-        # Preset selector
-        preset_layout = QHBoxLayout()
-        preset_label = QLabel("Preset:")
-        self._defense_preset = QComboBox()
-        self._defense_preset.addItems(
-            ["default", "conservative", "aggressive", "relaxed", "custom"],
-        )
-        self._defense_preset.setToolTip("Defense layer preset configuration")
-        preset_layout.addWidget(preset_label)
-        preset_layout.addWidget(self._defense_preset, 1)
-        layout.addLayout(preset_layout)
-
-        # Layer toggles
-        self._layer1_check = QCheckBox("Layer 1: Warm Start Detection")
-        self._layer1_check.setChecked(True)
-        layout.addWidget(self._layer1_check)
-
-        self._layer2_check = QCheckBox("Layer 2: Adaptive Learning Rate")
-        self._layer2_check.setChecked(True)
-        layout.addWidget(self._layer2_check)
-
-        self._layer3_check = QCheckBox("Layer 3: Cost Guard")
-        self._layer3_check.setChecked(True)
-        layout.addWidget(self._layer3_check)
-
-        self._layer4_check = QCheckBox("Layer 4: Step Clipping")
-        self._layer4_check.setChecked(True)
-        layout.addWidget(self._layer4_check)
-
-        layout.addStretch()
-
-        return widget
-
     def _connect_signals(self) -> None:
         """Connect internal signals to emit options_changed."""
         # Termination
@@ -293,18 +197,6 @@ class AdvancedOptionsWidget(QWidget):
         self._sampler_combo.currentIndexChanged.connect(self._emit_options)
         self._center_check.toggled.connect(self._emit_options)
         self._scale_spin.valueChanged.connect(self._emit_options)
-
-        # Streaming
-        self._chunk_spin.valueChanged.connect(self._emit_options)
-        self._normalize_check.toggled.connect(self._emit_options)
-        self._warmup_spin.valueChanged.connect(self._emit_options)
-
-        # Defense
-        self._defense_preset.currentIndexChanged.connect(self._emit_options)
-        self._layer1_check.toggled.connect(self._emit_options)
-        self._layer2_check.toggled.connect(self._emit_options)
-        self._layer3_check.toggled.connect(self._emit_options)
-        self._layer4_check.toggled.connect(self._emit_options)
 
     def _on_multistart_toggled(self, checked: bool) -> None:
         self._workflow = "auto_global" if checked else "auto"
@@ -350,16 +242,6 @@ class AdvancedOptionsWidget(QWidget):
             "sampler": self._sampler_combo.currentText(),
             "center_on_p0": self._center_check.isChecked(),
             "scale_factor": self._scale_value(),
-            # Streaming
-            "chunk_size": self._chunk_spin.value(),
-            "normalize": self._normalize_check.isChecked(),
-            "warmup_iterations": self._warmup_spin.value(),
-            # Defense
-            "defense_preset": self._defense_preset.currentText(),
-            "layer1_enabled": self._layer1_check.isChecked(),
-            "layer2_enabled": self._layer2_check.isChecked(),
-            "layer3_enabled": self._layer3_check.isChecked(),
-            "layer4_enabled": self._layer4_check.isChecked(),
         }
 
     def set_options(self, options: dict[str, Any]) -> None:
@@ -385,8 +267,6 @@ class AdvancedOptionsWidget(QWidget):
             "max_function_evals": self._max_fev_spin,
             "n_starts": self._n_starts_spin,
             "scale_factor": self._scale_spin,
-            "chunk_size": self._chunk_spin,
-            "warmup_iterations": self._warmup_spin,
         }
         for key, spinbox in spinbox_mapping.items():
             if key in options:
@@ -432,11 +312,6 @@ class AdvancedOptionsWidget(QWidget):
         checkbox_mapping = {
             "absolute_sigma": self._abs_sigma_check,
             "center_on_p0": self._center_check,
-            "normalize": self._normalize_check,
-            "layer1_enabled": self._layer1_check,
-            "layer2_enabled": self._layer2_check,
-            "layer3_enabled": self._layer3_check,
-            "layer4_enabled": self._layer4_check,
         }
         for key, checkbox in checkbox_mapping.items():
             if key in options:
@@ -446,7 +321,6 @@ class AdvancedOptionsWidget(QWidget):
         """Set combobox values from options dict."""
         combo_mapping = {
             "sampler": self._sampler_combo,
-            "defense_preset": self._defense_preset,
         }
         for key, combo in combo_mapping.items():
             if key in options:

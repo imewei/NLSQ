@@ -53,7 +53,7 @@ from nlsq.precision.parameter_normalizer import (
     ParameterNormalizer,
 )
 from nlsq.stability.guard import NumericalStabilityGuard
-from nlsq.streaming.hybrid_config import HybridStreamingConfig
+from nlsq.streaming.hybrid_config import HybridStreamingConfig, quiet_recheck
 from nlsq.streaming.normal_equations import NormalEquations, cached_kernel
 from nlsq.streaming.phases.gauss_newton import (
     clip_to_radius,
@@ -4615,7 +4615,8 @@ class AdaptiveHybridStreamingOptimizer:
         )
         # The config is a mutable dataclass; re-run its validation so a field
         # changed after construction cannot bypass the constructor checks.
-        self.config.__post_init__()
+        with quiet_recheck():
+            self.config.__post_init__()
 
         _reject_legacy_callback(callback)
 

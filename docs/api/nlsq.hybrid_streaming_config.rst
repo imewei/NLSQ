@@ -25,7 +25,6 @@ Key Features
 - **Phase 2**: Streaming Gauss-Newton with trust region and regularization control
 - **Phase 3**: Denormalization and covariance transform settings
 - **Fault tolerance**: Checkpointing, validation, and retry configuration
-- **Multi-device**: GPU/TPU parallelism settings
 - **Presets**: Ready-to-use profiles for common use cases
 
 4-layer defense strategy parameters and sensitivity presets.
@@ -51,15 +50,14 @@ Performance Profiles
 Aggressive Profile
 ^^^^^^^^^^^^^^^^^^
 
-Fast convergence, more warmup, looser tolerances:
+Fast convergence, less warmup, looser tolerances:
 
 .. code-block:: python
 
     from nlsq import HybridStreamingConfig
 
     config = HybridStreamingConfig.aggressive()
-    # Larger warmup: 300-800 iterations
-    # Larger initial step size: 0.5
+    # Shorter warmup: 50-100 iterations
     # Larger chunks: 20000
     # Looser tolerances
 
@@ -71,8 +69,7 @@ Slower but robust, tighter tolerances:
 .. code-block:: python
 
     config = HybridStreamingConfig.conservative()
-    # Smaller warmup: 100-300 iterations
-    # Smaller initial step size: 0.05
+    # Smaller warmup: 30-80 iterations
     # Tighter tolerance: 1e-10
     # Smaller trust region: 0.5
 
@@ -101,7 +98,7 @@ Maximum protection for near-optimal scenarios (warm starts, refinement):
 
     config = HybridStreamingConfig.defense_strict()
     # Very low warm start threshold (1%)
-    # Ultra-conservative step sizes
+    # Shorter warmup: 25-60 iterations
     # Tight cost guard tolerance (5%)
     # Very small step clipping (0.05)
 
@@ -121,7 +118,7 @@ Relaxed protection for exploration-heavy scenarios:
 
     config = HybridStreamingConfig.defense_relaxed()
     # High warm start threshold (50%)
-    # Aggressive step sizes
+    # Shorter warmup: 50-120 iterations
     # Generous cost guard tolerance (50%)
     # Larger step clipping (0.5)
 
@@ -356,12 +353,15 @@ Phase 1: L-BFGS Warmup
    * - ``enable_adaptive_warmup_lr``
      - ``True``
      - Enable/disable adaptive step size selection
-   * - ``warmup_lr_refinement``
-     - 1e-6
+   * - ``lbfgs_refinement_step_size``
+     - 1.0
      - Step size for excellent fits (relative_loss < 0.1)
-   * - ``warmup_lr_careful``
-     - 1e-5
+   * - ``lbfgs_careful_step_size``
+     - 0.5
      - Step size for good fits (0.1 ≤ relative_loss < 1.0)
+   * - ``lbfgs_exploration_step_size``
+     - 0.1
+     - Step size for relative_loss ≥ 1.0
    * - **Layer 3: Cost-Increase Guard**
      -
      -

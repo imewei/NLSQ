@@ -30,7 +30,7 @@ NLSQ addresses these challenges through:
 - Streaming data processing with zero data loss ()
 - GPU/TPU acceleration via JAX
 - Sparse matrix optimizations
-- Mini-batch gradient descent for unlimited datasets
+- Exact full-data streaming Levenberg-Marquardt for datasets larger than memory
 
 Automatic Large Dataset Detection
 ---------------------------------
@@ -58,9 +58,9 @@ The simplest approach is using ``curve_fit_large``, which automatically detects 
 .. code-block::
 
     Dataset: 10,000,000 points, 3 parameters
-    Estimated memory: 1.34 GB
-    Recommended chunks: 4
-    Chunk size: 2,500,000
+    Estimated memory: 1.36 GB
+    Recommended chunks: 10
+    Chunk size: 1,000,000
 
 Now let's generate and fit this large dataset:
 
@@ -126,9 +126,6 @@ For more control over the fitting process, use the ``LargeDatasetFitter`` class:
         memory_limit_gb=4.0,  # Maximum memory usage
         min_chunk_size=50000,  # Minimum points per chunk
         max_chunk_size=2000000,  # Maximum points per chunk
-        # : Streaming optimization automatically handles very large datasets
-        use_streaming=True,  # Enable streaming for unlimited data
-        streaming_batch_size=100000,  # Mini-batch size for streaming
     )
 
     # Create fitter with custom configuration
@@ -161,52 +158,36 @@ For more control over the fitting process, use the ``LargeDatasetFitter`` class:
     # nfev is only reported for single-chunk fits
     print(f"  Total function evaluations: {result.get('nfev', 'n/a')}")
 
-Adaptive Hybrid Streaming for Unlimited Datasets
-------------------------------------------------
+Adaptive Hybrid Streaming
+-------------------------
 
-For datasets too large to fit in memory, NLSQ uses adaptive hybrid streaming with
-L-BFGS warmup and streaming Gauss-Newton updates. This processes 100% of the data
-with bounded memory.
+At or above ``size_threshold``, ``curve_fit_large`` streams the full data with
+exact Levenberg-Marquardt (the default). Adaptive hybrid streaming (L-BFGS
+warmup + streaming Gauss-Newton) is opt-in with ``strategy=Hybrid()``.
+``LargeDatasetFitter`` fits one chunk or combines per-chunk fits; it never
+selects streaming.
 
 .. code-block:: python
 
-    from nlsq import AdaptiveHybridStreamingOptimizer, HybridStreamingConfig
-
-    # Simulate billion-point dataset (or load from HDF5)
-    n_huge = 1_000_000_000  # 1 billion points
-
-    # Check memory requirements
-    huge_stats = estimate_memory_requirements(n_huge, 3)
-    print(f"Billion-point dataset:")
-    print(f"  Memory estimate: {huge_stats.total_memory_estimate_gb:.1f} GB")
-    print(f"  Processing strategy: streaming (processes ALL data)")
+    from nlsq import curve_fit_large
+    from nlsq.streaming import Hybrid
 
     # For demonstration, we'll use a smaller dataset
     n_demo = 5_000_000  # 5 million points
     x_demo = np.linspace(0, 10, n_demo)
     y_demo = 3.2 * np.exp(-0.4 * x_demo) + 0.8 + np.random.normal(0, 0.1, n_demo)
 
-    # Use LargeDatasetFitter with adaptive hybrid streaming enabled
-    config = LDMemoryConfig(
-        memory_limit_gb=2.0,
-        use_streaming=True,  # Enable streaming for very large datasets
-        streaming_batch_size=50000,
-        streaming_max_epochs=10,
-    )
-
-    fitter = LargeDatasetFitter(config=config)
-
     print(f"\nFitting {n_demo:,} points with adaptive hybrid streaming...")
-    stream_result = fitter.fit_with_progress(
+    popt, pcov = curve_fit_large(
         exponential_model,
         x_demo,
         y_demo,
         p0=[3.0, 0.3, 0.5],
+        strategy=Hybrid(),
     )
 
-    print(f"Streaming fit parameters: {stream_result.popt}")
+    print(f"Streaming fit parameters: {popt}")
     print(f"Points processed: {n_demo:,} (ALL data, no loss)")
-    print(f"Convergence: {stream_result.success}")
 
 Sparse Jacobian Optimization
 -----------------------------
@@ -323,19 +304,21 @@ Let's compare different strategies for the same large dataset:
     x_test = np.linspace(0, 4, n_test)
     y_test = 1.8 * np.exp(-0.7 * x_test) + 0.2 + np.random.normal(0, 0.03, n_test)
 
+    from nlsq.streaming import Chunked, Hybrid
+
     strategies = [
         (
-            "Standard curve_fit_large",
+            "Exact streaming (default)",
             lambda: curve_fit_large(exponential_model, x_test, y_test, p0=[1.5, 0.5, 0.1]),
         ),
         (
-            "Chunked (4 chunks)",
+            "Chunked",
             lambda: curve_fit_large(
                 exponential_model,
                 x_test,
                 y_test,
                 p0=[1.5, 0.5, 0.1],
-                memory_limit_gb=0.5,  # Force chunking
+                strategy=Chunked(chunk_size=500_000),
             ),
         ),
         (
@@ -345,8 +328,7 @@ Let's compare different strategies for the same large dataset:
                 x_test,
                 y_test,
                 p0=[1.5, 0.5, 0.1],
-                memory_limit_gb=2.0,  # Use adaptive hybrid streaming for huge data
-                # Streaming tiers use AdaptiveHybridStreamingOptimizer
+                strategy=Hybrid(),
             ),
         ),
     ]
@@ -503,7 +485,7 @@ Hands-on tutorials for large dataset handling:
 
 **HPC and Cluster Computing:**
 
-- `HPC and Checkpointing <https://github.com/imewei/NLSQ/blob/main/examples/notebooks/08_workflow_system/07_hpc_and_checkpointing.ipynb>`_ - PBS Pro, fault tolerance, and cluster computing
+- `HPC and Checkpointing <https://github.com/imewei/NLSQ/blob/main/examples/notebooks/08_workflow_system/04_hpc_and_checkpointing.ipynb>`_ - PBS Pro, fault tolerance, and cluster computing
 
 Next Steps
 ----------

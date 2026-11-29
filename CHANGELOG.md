@@ -7,7 +7,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Deprecated
+
+- **`HybridStreamingConfig.warmup_lr_refinement` and `warmup_lr_careful`**: the optimizer never read them. A
+  non-default value passed to the constructor (also through `dataclasses.replace`) now raises a `FutureWarning`;
+  assigning the attribute later does not. Use `lbfgs_refinement_step_size` / `lbfgs_careful_step_size`.
+  `defense_strict()` and `defense_relaxed()` no longer set them, so those presets report the defaults
+  (1e-6, 1e-5) instead of (1e-7, 1e-6) and (1e-5, 1e-4). A non-default value is still validated, including the
+  ordering against `warmup_learning_rate`.
+
+### Removed
+
+- **GUI Advanced Options: the Streaming and Defense Layers tabs.** The app never passed their settings to a fit, and
+  the Streaming tab's "automatically enabled for large datasets (>500K points)" note went with it. Session and
+  YAML fields are unchanged; values restored from an older session are still reported as unused, and Reset or a
+  Guided-mode run returns them to their defaults.
+
 ### Fixed
+
+- **Small `warmup_learning_rate` rejected**: `HybridStreamingConfig(warmup_learning_rate=...)` below 1e-5 raised
+  `ValueError` because it was ordered against `warmup_lr_careful`'s default. The order is now checked only when you
+  set `warmup_lr_refinement` or `warmup_lr_careful` to a non-default value.
+
+- **Ignored `max_jacobian_elements_for_svd`**: `curve_fit` and every `fit` workflow now raise one `OptimizeWarning`
+  for a non-default value, as does the in-memory path of `curve_fit_large`. The value is no longer handed to
+  fallback, CMA-ES or `auto_bounds` inner fits, and chunked `fit` runs no longer warn once per chunk. The default
+  exact and chunked paths of `curve_fit_large` still ignore it silently.
+
+- **Options dropped by hybrid streaming**: the streaming `fit` workflows now name unknown keywords (such as typos)
+  in their ignored-options `OptimizeWarning`. That warning and the `method="hybrid_streaming"` unsupported-argument
+  warnings now point at the caller's line (except from multi-start worker threads); the desktop app still reports
+  them on every fit.
+
+- **`timeit=True` with multi-start on a streaming `method="auto"` fit** raised `AttributeError` after warning that
+  `timeit` is ignored. It now returns the result.
+
+- **`stability="auto"` reporting**: it now logs each issue as a warning, as `"check"` does; before, it logged only
+  a count at `INFO`, which the default log level hides. It modifies neither the data nor a numeric `p0`, its log no
+  longer says "Applying automatic fixes", and `rescale_data=True` never rescales. Fit results are unchanged.
+
+- **`hybrid_streaming` YAML section**: neither `nlsq fit` nor the desktop app applies it. The how-to example that
+  presented it as GUI tuning is gone, and the CLI warning and the GUI's ignored-settings note are reworded.
+
+- **GUI data file dialog**: no longer offers `*.npy`, which the loader rejects, and lists `*.asc`, which it reads.
+
+- **Docstrings of options without effect**: `max_jacobian_elements_for_svd` does nothing in `curve_fit` and
+  `curve_fit_large` (use `CurveFit(enable_stability=True, ...)`); `curve_fit` and `fit` with
+  `method="hybrid_streaming"` ignore `timeit` with a warning; `warmup_lr_refinement` and `warmup_lr_careful` are
+  validated but not read.
 
 - **Covariance of a rank-deficient Jacobian** (#94). `curve_fit` could return a finite covariance that was wrong by more
   than 1000x (round-off in the computed null vector, divided by a small column norm, hid the error from the acceptance
@@ -141,10 +188,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   list starting points; `AdaptiveHybridStreamingOptimizer.fit` accepts `scipy.optimize.Bounds` and rejects complex
   bounds (their imaginary part was dropped).
 - **Fit workflows and initialization** (review 2026-11-26): `compute_covariance=False` on chunked `fit()` workflows
-  returns the combined estimate with `pcov=None` instead of the last chunk's fit; hybrid streaming routes raise for
-  `return_eval`/`timeit` (and, under multi-start, `full_output` and `compute_covariance=False`) instead of ignoring
-  them; `p0="auto"`, `estimate_p0`, `auto_bounds` and the multi-start heuristics skip `sigma=inf` rows; built-in models
-  accept list and tuple `x`; docstrings state that only the lower triangle of a 2-D `sigma` is read, as in SciPy.
+  returns the combined estimate with `pcov=None` instead of the last chunk's fit; hybrid streaming workflows that
+  `fit()` chooses through `workflow=` (or memory-based selection) raise for `return_eval`/`timeit` (and, under
+  multi-start, `full_output` and `compute_covariance=False`) instead of ignoring them (`method="hybrid_streaming"`
+  still returns the `return_eval` tuple and ignores `timeit` with a warning); `p0="auto"`, `estimate_p0`, `auto_bounds`
+  and the multi-start heuristics skip `sigma=inf` rows; built-in models accept list and tuple `x`; docstrings state
+  that only the lower triangle of a 2-D `sigma` is read, as in SciPy.
 - **Global optimization and precision** (review 2026-11-26): CMA-ES bound transforms stay inside the bounds and keep
   precision near the upper bound; CMA-ES rejects a `sigma` that is not a scalar, a covariance matrix or shaped like
   `ydata`, instead of silently broadcasting it; tournament selection ignores `sigma=inf` rows (even where `y` or the

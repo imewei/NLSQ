@@ -50,6 +50,7 @@ from __future__ import annotations
 
 import contextvars
 import dataclasses
+import inspect
 import logging
 import time
 import warnings
@@ -357,8 +358,11 @@ def fit(  # noqa: C901
     ------
     ValueError
         If workflow name is invalid or goal string is not recognized, or if the
-        hybrid streaming route is given ``compute_covariance=False``,
-        ``full_output``, ``return_eval`` or ``timeit``.
+        hybrid streaming route is given ``compute_covariance=False``. A hybrid
+        streaming workflow chosen by ``workflow`` (a ``HybridStreamingConfig``,
+        or memory-based selection) also raises for ``full_output``,
+        ``return_eval`` or ``timeit``; ``method="hybrid_streaming"`` treats
+        those three as ``curve_fit`` does.
 
     Examples
     --------
@@ -397,6 +401,10 @@ def fit(  # noqa: C901
     # read each input once: a later conversion would run its __array__ again
     xdata, ydata, p0, sigma, bounds = map(read_host, (xdata, ydata, p0, sigma, bounds))
     read_host_options(kwargs)
+    # No fit() route uses it; passed on, the chunked route warned once per chunk
+    _warn_unused_svd_limit(
+        kwargs.pop("max_jacobian_elements_for_svd", _DEFAULT_MAX_JACOBIAN_ELEMENTS)
+    )
     xdata_arr = np.asarray(xdata)
     ydata_arr = np.asarray(ydata)
     n_points = len(ydata_arr)
@@ -706,6 +714,7 @@ def _fit_with_config(
             kwargs,
             (user_kwargs & {"f_scale", "max_nfev", "ftol", "xtol", "x_scale", "jac"})
             | ({"multistart"} if kwargs.get("multistart") else set()),
+            passed=user_kwargs,
         )
 
         # Prepare p0
@@ -1603,6 +1612,7 @@ def _fit_global_multistart(
         kwargs,
         (set(kwargs) & {"f_scale", "max_nfev", "x_scale", "jac"})
         | (set(user_kwargs) & {"ftol", "xtol"}),
+        passed=user_kwargs,
     )
 
     # Prepare p0
@@ -1612,7 +1622,7 @@ def _fit_global_multistart(
         p0 = _initialize_feasible(*prepare_bounds(bounds, n_params))
     p0_arr = np.atleast_1d(p0)
 
-    import dataclasses
+    from nlsq.streaming.hybrid_config import replace_config
 
     # Reuse the selector's budget-derived chunk_size (real detected/
     # overridden memory) when available; only build a fresh default
@@ -1622,7 +1632,7 @@ def _fit_global_multistart(
         if isinstance(memory_config, HybridStreamingConfig)
         else HybridStreamingConfig()
     )
-    config = dataclasses.replace(
+    config = replace_config(
         base_config,
         normalize=True,
         warmup_iterations=200,
@@ -2198,6 +2208,33 @@ def _curve_fit_with_auto_bounds(
     return result
 
 
+def _log_stability_issues(logger: Any, report: dict[str, Any]) -> None:
+    """Log each issue of a pre-fit stability report as a warning.
+
+    Parameters
+    ----------
+    logger : NLSQLogger
+        The logger to write to.
+    report : dict
+        Result of ``check_problem_stability``. Nothing is logged unless its
+        severity is ``'warning'`` or ``'critical'``.
+    """
+    severity = report["severity"]
+    if severity not in ("warning", "critical"):
+        return
+    count = len(report["issues"])
+    if severity == "critical":
+        logger.warning(f"Critical stability issues detected ({count} issues):")
+    else:
+        logger.warning(f"Stability warnings detected ({count} issues)")
+    for _, message, level in report["issues"]:
+        logger.warning(f"  [{level.upper()}] {message}")
+    if severity == "critical" and report["recommendations"]:
+        logger.info("Recommendations:")
+        for rec in report["recommendations"]:
+            logger.info(f"  - {rec}")
+
+
 def _apply_stability_checks(
     xdata: ArrayLike,
     ydata: ArrayLike,
@@ -2208,7 +2245,7 @@ def _apply_stability_checks(
     args: tuple[Any, ...],
     kwargs: dict[str, Any],
 ) -> tuple[ArrayLike, ArrayLike, tuple[Any, ...]]:
-    """Apply numerical stability checks and optional automatic fixes.
+    """Run the pre-fit stability check; data and p0 are not modified.
 
     Parameters
     ----------
@@ -2221,7 +2258,8 @@ def _apply_stability_checks(
     f : ModelFunction
         The model function.
     stability : {'auto', 'check'}
-        Stability mode - both warn; neither modifies the data or p0.
+        Both log each issue as a warning; 'auto' also says that nothing was
+        modified and warns about skipped fixes. Neither modifies the data or p0.
     rescale_data : bool
         When True and stability='auto', warn (rather than silently do
         nothing) if the data would have qualified for rescaling. The
@@ -2246,32 +2284,13 @@ def _apply_stability_checks(
     # Check stability
     stability_report = check_problem_stability(xdata, ydata, p0, f)
 
-    # Handle based on stability mode
-    if stability == "check":
-        # Just check and warn
-        if stability_report["severity"] == "critical":
-            logger.warning(
-                f"Critical stability issues detected ({len(stability_report['issues'])} issues):",
-            )
-            for issue_type, message, severity in stability_report["issues"]:
-                logger.warning(f"  [{severity.upper()}] {message}")
-            if stability_report["recommendations"]:
-                logger.info("Recommendations:")
-                for rec in stability_report["recommendations"]:
-                    logger.info(f"  - {rec}")
-        elif stability_report["severity"] == "warning":
-            logger.warning(
-                f"Stability warnings detected ({len(stability_report['issues'])} issues)",
-            )
-            for issue_type, message, severity in stability_report["issues"]:
-                logger.warning(f"  [{severity.upper()}] {message}")
+    if stability in ("check", "auto"):
+        _log_stability_issues(logger, stability_report)
 
-    elif stability == "auto":
-        # Apply automatic fixes if issues detected
+    if stability == "auto":
+        # Report only: see the NOTE below
         if stability_report["severity"] in ["warning", "critical"]:
-            logger.info(
-                f"Applying automatic fixes for {len(stability_report['issues'])} stability issues...",
-            )
+            logger.info("data and p0 are not modified")
 
             # NOTE: apply_automatic_fixes() can also rescale xdata/ydata to
             # [0, 1] (data rescaling) and split p0 by order of magnitude
@@ -2287,7 +2306,7 @@ def _apply_stability_checks(
             # the data before nan_policy/check_finite can raise or omit.
             # rescale_data=False is forced for this call; the caller's flag
             # only controls the warning below.
-            xdata_fixed, ydata_fixed, _p0_unused, fix_info = apply_automatic_fixes(
+            xdata_fixed, ydata_fixed, _p0_unused, _ = apply_automatic_fixes(
                 xdata,
                 ydata,
                 p0,
@@ -2299,18 +2318,6 @@ def _apply_stability_checks(
             # Update data (no-op: NaN/Inf is left to nan_policy/check_finite)
             xdata = xdata_fixed
             ydata = ydata_fixed
-
-            # Log applied fixes -- excluding the p0-normalization message.
-            # apply_automatic_fixes()'s Fix 4 (p0 order-of-magnitude
-            # normalization) is unconditional in guard.py, not gated by
-            # rescale_data like Fix 1/2 are, so it still runs and appends
-            # "Normalized p0..." to applied_fixes even though we deliberately
-            # discard p0_fixed (_p0_unused) above. Logging that message would
-            # claim a fix happened when the fit is actually still using the
-            # original, un-normalized p0.
-            for fix in fix_info["applied_fixes"]:
-                if "Normalized p0" not in fix:
-                    logger.info(f"  - {fix}")
 
             # Inform the caller when a fix would have triggered but was
             # skipped, since it is now a no-op rather than a silent-but-wrong
@@ -2358,8 +2365,31 @@ def _apply_stability_checks(
     return xdata, ydata, args
 
 
+def _unknown_option_names(names: set[str] | frozenset[str]) -> set[str]:
+    """The ``fit`` keywords that no NLSQ entry point accepts, such as typos.
+
+    Parameters
+    ----------
+    names : set of str
+        Keyword names the caller passed to ``fit``.
+
+    Returns
+    -------
+    set of str
+        Names in no ``curve_fit`` or ``least_squares`` signature. Names starting
+        with ``_`` are the library's own markers.
+    """
+    # fit() reads memory_limit_gb itself; nan_policy is read from **kwargs
+    known = {"memory_limit_gb", "nan_policy"}
+    for entry in (curve_fit, CurveFit.curve_fit, LeastSquares.least_squares):
+        known |= inspect.signature(entry).parameters.keys()
+    return {name for name in names - known if not name.startswith("_")}
+
+
 def _reject_options_ignored_by_hybrid(
-    kwargs: dict[str, Any], ignored: set[str] | frozenset[str] = frozenset()
+    kwargs: dict[str, Any],
+    ignored: set[str] | frozenset[str] = frozenset(),
+    passed: set[str] | frozenset[str] = frozenset(),
 ) -> None:
     """Fail loudly on options the hybrid streaming engine cannot honour.
 
@@ -2367,7 +2397,8 @@ def _reject_options_ignored_by_hybrid(
     ``data_mask`` and ``nan_policy='omit'`` would otherwise be silently dropped;
     so would the output options, because the engine always computes pcov and
     these routes return a CurveFitResult. ``args`` raises, as in ``curve_fit``;
-    ``kwargs`` and the ``ignored`` option names (tolerances etc.) only warn.
+    ``kwargs``, the ``ignored`` option names (tolerances etc.) and unknown names
+    among the caller's ``passed`` keywords only warn.
     """
     if not kwargs.get("compute_covariance", True):
         raise ValueError(
@@ -2396,17 +2427,21 @@ def _reject_options_ignored_by_hybrid(
         raise ValueError("'args' is not a supported keyword argument.")
     warn_ignored_call_args(None, kwargs.get("kwargs"))
     # options other routes implement; a truthy one here would be dropped silently
-    ignored = set(ignored) | {
-        name
-        for name in ("auto_bounds", "compute_diagnostics", "fallback", "stability")
-        if kwargs.get(name)
-    }
+    ignored = (
+        set(ignored)
+        | _unknown_option_names(passed)
+        | {
+            name
+            for name in ("auto_bounds", "compute_diagnostics", "fallback", "stability")
+            if kwargs.get(name)
+        }
+    )
     if ignored:
         warnings.warn(
             f"The hybrid streaming workflow ignores {sorted(ignored)}; configure "
             "HybridStreamingConfig instead.",
             OptimizeWarning,
-            stacklevel=4,
+            skip_file_prefixes=_NLSQ_DIR,
         )
 
 
@@ -3034,11 +3069,28 @@ def _apply_output_flags(
 _DEFAULT_MAX_JACOBIAN_ELEMENTS = 10_000_000
 
 
+def _warn_unused_svd_limit(value: int) -> None:
+    """Say that ``curve_fit`` ignores a non-default SVD size limit.
+
+    Parameters
+    ----------
+    value : int
+        The ``max_jacobian_elements_for_svd`` passed to ``curve_fit``.
+    """
+    if value != _DEFAULT_MAX_JACOBIAN_ELEMENTS:
+        warnings.warn(
+            "max_jacobian_elements_for_svd has no effect on curve_fit and is "
+            "ignored; the Jacobian guard it limits runs only with "
+            "CurveFit(enable_stability=True, max_jacobian_elements_for_svd=...).",
+            OptimizeWarning,
+            skip_file_prefixes=_NLSQ_DIR,
+        )
+
+
 def _route_options(
     compute_diagnostics: bool,
     diagnostics_level: DiagnosticLevel,
     diagnostics_config: DiagnosticsConfig | None,
-    max_jacobian_elements_for_svd: int,
 ) -> dict[str, Any]:
     """Wrapper options that only the standard route consumes itself.
 
@@ -3052,8 +3104,6 @@ def _route_options(
             diagnostics_level=diagnostics_level,
             diagnostics_config=diagnostics_config,
         )
-    if max_jacobian_elements_for_svd != _DEFAULT_MAX_JACOBIAN_ELEMENTS:
-        opts["max_jacobian_elements_for_svd"] = max_jacobian_elements_for_svd
     return opts
 
 
@@ -3254,27 +3304,13 @@ def _run_fallback_optimization(
 
 def _prepare_optimizer_options(
     kwargs: dict[str, Any],
-    max_jacobian_elements_for_svd: int,
-    compute_diagnostics: bool,
-    diagnostics_level: DiagnosticLevel,
-    diagnostics_config: DiagnosticsConfig | None,
 ) -> tuple[int | None, bool, dict[str, Any] | None]:
-    """Extract and prepare optimizer options from kwargs.
+    """Take the ``CurveFit`` constructor options out of ``kwargs``.
 
     Parameters
     ----------
     kwargs : dict
         Keyword arguments (will be modified to remove extracted options).
-    max_jacobian_elements_for_svd : int
-        Maximum Jacobian elements for SVD computation.
-    compute_diagnostics : bool
-        Whether to compute diagnostics.
-    diagnostics_level : DiagnosticLevel
-        Level of diagnostics to compute. A non-default level overrides
-        ``diagnostics_config.level``.
-    diagnostics_config : DiagnosticsConfig or None
-        Diagnostics configuration. Registered diagnostic plugins run
-        automatically and appear in ``result.diagnostics.plugin_results``.
 
     Returns
     -------
@@ -3288,12 +3324,6 @@ def _prepare_optimizer_options(
     flength = kwargs.pop("flength", None)
     use_dynamic_sizing = kwargs.pop("use_dynamic_sizing", False)
     cache_config = kwargs.pop("cache_config", None)
-
-    # Pass diagnostics parameters through kwargs if requested
-    if compute_diagnostics:
-        kwargs["compute_diagnostics"] = True
-        kwargs["diagnostics_level"] = diagnostics_level
-        kwargs["diagnostics_config"] = diagnostics_config
 
     return flength, use_dynamic_sizing, cache_config
 
@@ -3394,14 +3424,14 @@ def curve_fit(
         Safety multiplier for automatic bounds (larger = more conservative).
         Only used when auto_bounds=True. Default: 10.0.
     stability : {'auto', 'check', False}, optional
-        Control numerical stability checks and automatic fixes:
+        Control the pre-fit numerical stability check:
 
-        - 'auto': Check for stability issues and warn about the ones that are
-          not safely fixable; no data is modified
-        - 'check': Check for stability issues and warn, but don't apply fixes
+        - 'auto': As 'check', and also warn when data rescaling or p0
+          normalization would have applied
+        - 'check': Log each issue as a warning
         - False: Skip stability checks entirely (default)
 
-        When 'auto', detected issues are reported before optimization:
+        Neither mode modifies the data or a numeric p0. With 'auto':
 
         - NaN/Inf values are not modified; they are handled by ``nan_policy``
           and ``check_finite``
@@ -3421,18 +3451,11 @@ def curve_fit(
         for rescaling (condition number > 1e10 or a range > 1e4). The p0
         scale-mismatch warning is emitted regardless. Default: True.
     max_jacobian_elements_for_svd : int, optional
-        Maximum number of elements in the Jacobian matrix (m x n) for which
-        SVD will be computed during stability checks. For larger Jacobians,
-        SVD is skipped to avoid O(min(m,n)^2 x max(m,n)) computation overhead.
-        NaN/Inf checking is still performed for large Jacobians.
-
-        Examples of element counts:
-        - 1M data points x 7 params = 7M elements
-        - 100K data points x 100 params = 10M elements
-
-        Set to a larger value if you need condition number checks for large
-        problems, or a smaller value to skip SVD more aggressively.
-        Default: 10,000,000 (10M elements).
+        Accepted, but it has no effect on ``curve_fit``: the ``stability`` checks
+        look at the data and ``p0`` only and never inspect the Jacobian. The
+        Jacobian guard, and this limit, apply to
+        ``CurveFit(enable_stability=True, max_jacobian_elements_for_svd=...)``.
+        A non-default value raises an ``OptimizeWarning``. Default: 10,000,000.
     fallback : bool, optional
         Enable automatic fallback strategies for difficult optimization problems.
         When True, the optimizer will automatically try alternative approaches if
@@ -3569,6 +3592,8 @@ def curve_fit(
     ``method='auto'`` chunked route ``ctime`` is the whole search/fit time and
     ``post_time`` the result-formatting time; those routes have no per-solver
     timings, so ``result['all_times']`` is ``{}``.
+    ``method='hybrid_streaming'``, and ``method='auto'`` when it selects the
+    streaming strategy, ignore ``timeit`` with a ``UserWarning``.
 
     When multistart=True or global_search=True, the returned object contains:
 
@@ -3680,7 +3705,7 @@ def curve_fit(
     """
     require_x64()
     # Normalize positional args to keyword args immediately. Downstream code
-    # (stability auto-fixes) mutates kwargs["p0"] and previously sliced the
+    # (p0="auto" resolution) mutates kwargs["p0"] and previously sliced the
     # raw `args` tuple to drop the old p0 -- but that silently reindexed any
     # positional sigma/absolute_sigma/... that followed it, corrupting the
     # positional mapping when the fixed args were later forwarded to
@@ -3742,13 +3767,15 @@ def curve_fit(
     ):
         raise ValueError(f"n_starts must be >= 0, got {n_starts}")
 
+    # Warned here only: the inner fits below are not given the value.
+    _warn_unused_svd_limit(max_jacobian_elements_for_svd)
+
     # Inferred bounds: delegate to a driver that re-invokes this function with
     # auto_bounds off, so the clipping guard covers every route.
     if auto_bounds:
         _inner = {
             "stability": stability,
             "rescale_data": rescale_data,
-            "max_jacobian_elements_for_svd": max_jacobian_elements_for_svd,
             "fallback": fallback,
             "max_fallback_attempts": max_fallback_attempts,
             "fallback_verbose": fallback_verbose,
@@ -3790,7 +3817,7 @@ def curve_fit(
     if verbose >= 2:
         _log_memory_budget_diagnostics(xdata, ydata, p0, kwargs.get("bounds"))
 
-    # Handle numerical stability checks and fixes
+    # Pre-fit stability check (reports only)
     if stability:
         xdata, ydata, args = _apply_stability_checks(
             xdata,
@@ -3802,14 +3829,11 @@ def curve_fit(
             args,
             kwargs,
         )
-        # Re-extract p0 in case it was updated
-        p0 = _extract_p0_from_args(args, kwargs)
 
     route_opts = _route_options(
         compute_diagnostics,
         diagnostics_level,
         diagnostics_config,
-        max_jacobian_elements_for_svd,
     )
 
     # Handle CMA-ES global optimization
@@ -3860,6 +3884,7 @@ def curve_fit(
             {
                 **kwargs,
                 **route_opts,
+                "max_jacobian_elements_for_svd": max_jacobian_elements_for_svd,
                 **_local_method_opts(method, "multistart", kwargs.get("bounds")),
             },
         )
@@ -3896,13 +3921,8 @@ def curve_fit(
         )
 
     # Standard path without fallback or multi-start
-    flength, use_dynamic_sizing, cache_config = _prepare_optimizer_options(
-        kwargs,
-        max_jacobian_elements_for_svd,
-        compute_diagnostics,
-        diagnostics_level,
-        diagnostics_config,
-    )
+    kwargs.update(route_opts)
+    flength, use_dynamic_sizing, cache_config = _prepare_optimizer_options(kwargs)
 
     # Create CurveFit instance with appropriate parameters
     jcf = CurveFit(
@@ -4471,7 +4491,7 @@ class CurveFit:
             warnings.warn(
                 f"{method} does not support {ignored}; the argument(s) are ignored.",
                 UserWarning,
-                stacklevel=3,
+                skip_file_prefixes=_NLSQ_DIR,
             )
 
     def _curve_fit_hybrid_streaming(
@@ -4826,7 +4846,9 @@ class CurveFit:
                         "method='auto' (streaming strategy)", gtol=True
                     )
                 else:
-                    config = dataclasses.replace(config, gauss_newton_tol=gtol)
+                    from nlsq.streaming.hybrid_config import replace_config
+
+                    config = replace_config(config, gauss_newton_tol=gtol)
             self._warn_unsupported_args(
                 "method='auto' (streaming strategy)",
                 compute_diagnostics=bool(compute_diagnostics),
@@ -5481,7 +5503,8 @@ class CurveFit:
             Return ``(popt, pcov, res, post_time, ctime)`` instead of a
             ``CurveFitResult``; the per-evaluation residual and Jacobian times are
             in ``res.all_times`` (unbounded fits only; bounded fits give ``{}``).
-            Adds a device sync per evaluation. Default is False.
+            Adds a device sync per evaluation. The hybrid streaming route ignores
+            it with a ``UserWarning``. Default is False.
         return_eval : bool, optional
             Return ``(popt, pcov, f(xdata, *popt))`` with one model value per input
             row (padding removed; rows excluded by ``data_mask`` are still

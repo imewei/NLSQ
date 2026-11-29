@@ -181,7 +181,7 @@ print(f"Uncertainties: {np.sqrt(np.diag(pcov))}")
 NLSQ includes an interactive GUI for curve fitting without writing code. Install the `gui` extra and
 launch it as shown under [With GUI Support](#with-gui-support) (`nlsq-gui` or `nlsq gui`). It provides:
 - **Data Loading**: Import CSV, ASCII, NPZ, or HDF5 files, or paste from clipboard
-- **Model Selection**: Choose from 8 built-in models, polynomials, or custom Python functions
+- **Model Selection**: Choose from 7 built-in models, polynomials, or custom Python functions
 - **Fitting Options**: Guided presets (Fast/Robust/Quality) or advanced parameter control
 - **Interactive Results**: GPU-accelerated pyqtgraph plots with confidence bands and residuals
 - **Export**: Session bundles (ZIP), JSON/CSV results, and reproducible Python code
@@ -330,7 +330,7 @@ def model(x, a, b, c):
 x = np.linspace(0, 10, 50_000_000)
 y = 2.0 * np.exp(-0.5 * x) + 0.3 + np.random.normal(0, 0.05, len(x))
 
-# Auto-selects optimal strategy (chunked/streaming) based on memory
+# At 1M points and above: exact full-data streaming (workflow="auto" selects by memory)
 popt, pcov = fit(model, x, y, p0=[2.5, 0.6, 0.2], show_progress=True)
 ```
 
@@ -440,7 +440,7 @@ print(f"Selected: {strategy}")  # "streaming", "chunked", or "standard"
 ```python
 from nlsq import curve_fit
 
-# Auto-detect and fix numerical issues
+# Pre-fit stability check; data and p0 are not modified
 popt, pcov = curve_fit(model, x, y, p0=p0, stability="auto")
 ```
 

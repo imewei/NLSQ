@@ -69,18 +69,17 @@ Basic Usage with FallbackOrchestrator
 
 
     # Create orchestrator with verbose output
-    orchestrator = FallbackOrchestrator(verbose=True)
+    orchestrator = FallbackOrchestrator(max_attempts=5, verbose=True)
 
-    # Fit with automatic fallback
-    result = orchestrator.fit_with_fallback(
-        model, xdata, ydata, p0=[1.0, 0.5], max_attempts=5
-    )
+    # Fit with automatic fallback. If no attempt converges, the best result is
+    # returned with success=False; if no attempt returns a result, it raises.
+    result = orchestrator.fit_with_fallback(model, xdata, ydata, p0=[1.0, 0.5])
 
     if result.success:
         print(f"Fitted parameters: {result.popt}")
         print(f"Strategy used: {result.fallback_strategy_used}")
     else:
-        print(f"All strategies failed after {result.attempts} attempts")
+        print(f"No convergence after {result.fallback_attempts} attempts")
 
 Custom Strategy Selection
 ~~~~~~~~~~~~~~~~~~~~~~~~~

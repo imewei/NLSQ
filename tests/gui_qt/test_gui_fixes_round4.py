@@ -4,7 +4,9 @@ controls, keyword-only custom model parameters."""
 from __future__ import annotations
 
 import os
+import warnings
 
+import numpy as np
 import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -52,21 +54,105 @@ def test_workflow_checkbox_toggles_between_auto_and_global(qtbot):
     assert w.get_options()["workflow"] == "auto"
 
 
-# --- 2. Streaming / Defense controls: noted, and "relaxed" selectable -------
+# --- 2. Streaming / Defense settings: no controls, still noted if restored --
+
+_NO_CONTROL = {
+    "chunk_size": 5000,
+    "normalize": False,
+    "warmup_iterations": 50,
+    "defense_preset": "relaxed",
+    "layer1_enabled": False,
+    "layer2_enabled": False,
+    "layer3_enabled": False,
+    "layer4_enabled": False,
+}
 
 
 @pytest.mark.serial
-def test_relaxed_defense_preset_selectable(qtbot):
-    from nlsq.gui_qt.presets import PRESETS
+def test_advanced_options_show_only_tabs_a_fit_uses(qtbot):
     from nlsq.gui_qt.widgets.advanced_options import AdvancedOptionsWidget
 
     w = AdvancedOptionsWidget()
     qtbot.addWidget(w)
-    w.set_options({"defense_preset": "relaxed"})
-    assert w.get_options()["defense_preset"] == "relaxed"
-    wanted = {p["defense_preset"] for p in PRESETS.values() if "defense_preset" in p}
-    items = {w._defense_preset.itemText(i) for i in range(w._defense_preset.count())}
-    assert wanted <= items
+    tabs = [w._tabs.tabText(i) for i in range(w._tabs.count())]
+    assert tabs == ["Termination", "Multi-Start"]
+    assert not _NO_CONTROL.keys() & w.get_options().keys()
+
+
+def _page_with_recovered_settings(app_state, qtbot):
+    from nlsq.gui_qt.pages.fitting_options import FittingOptionsPage
+
+    page = FittingOptionsPage(app_state)
+    qtbot.addWidget(page)
+    for name, value in _NO_CONTROL.items():
+        setattr(app_state.state, name, value)
+    app_state.session_restored.emit()
+    # restoring the controls must not silently drop what was recovered
+    assert {n: getattr(app_state.state, n) for n in _NO_CONTROL} == _NO_CONTROL
+    return page
+
+
+def _assert_defaults(state):
+    from nlsq.gui_qt.session_state import SessionState
+
+    default = SessionState()
+    for name in _NO_CONTROL:
+        assert getattr(state, name) == getattr(default, name), name
+
+
+@pytest.mark.serial
+def test_reset_clears_settings_without_a_control(app_state, qtbot):
+    page = _page_with_recovered_settings(app_state, qtbot)
+    page.reset()
+    _assert_defaults(app_state.state)
+
+
+@pytest.mark.serial
+def test_guided_run_clears_settings_without_a_control(app_state, qtbot, monkeypatch):
+    from nlsq.gui_qt.pages import fitting_options
+
+    monkeypatch.setattr(fitting_options.QThread, "start", lambda self: None)
+    page = _page_with_recovered_settings(app_state, qtbot)
+    app_state.state.xdata = np.linspace(0.0, 1.0, 5)
+    app_state.state.ydata = np.linspace(0.0, 1.0, 5)
+    app_state.state.model_func = lambda x, a: a * x
+    page._guided_radio.setChecked(True)
+    page.run_fit()
+    assert page._fit_thread is not None
+    _assert_defaults(app_state.state)
+
+
+@pytest.mark.serial
+def test_advanced_run_keeps_settings_without_a_control(app_state, qtbot, monkeypatch):
+    """The fit then reports them as unused; only Reset or Guided mode clears them."""
+    from nlsq.gui_qt.pages import fitting_options
+
+    monkeypatch.setattr(fitting_options.QThread, "start", lambda self: None)
+    page = _page_with_recovered_settings(app_state, qtbot)
+    app_state.state.xdata = np.linspace(0.0, 1.0, 5)
+    app_state.state.ydata = np.linspace(0.0, 1.0, 5)
+    app_state.state.model_func = lambda x, a: a * x
+    page._advanced_radio.setChecked(True)
+    page.run_fit()
+    assert page._fit_thread is not None
+    assert {n: getattr(app_state.state, n) for n in _NO_CONTROL} == _NO_CONTROL
+
+
+def test_repeated_fit_reports_an_ignored_argument_again():
+    """The warning is attributed outside nlsq, so a filter must keep it repeating."""
+    from nlsq.core.minpack import CurveFit
+    from nlsq.gui_qt.adapters.fit_adapter import capture_fit_diagnostics
+
+    namespace = {"warn": CurveFit._warn_unsupported_args}
+    exec(compile("def call(): warn('m', ftol=True)", "<not-nlsq>", "exec"), namespace)
+    with warnings.catch_warnings():
+        warnings.simplefilter("default")
+        seen = []
+        for _ in range(2):
+            with capture_fit_diagnostics() as messages:
+                namespace["call"]()
+            seen.append(any("are ignored" in m for m in messages))
+    assert seen == [True, True]
 
 
 def _run(**overrides):

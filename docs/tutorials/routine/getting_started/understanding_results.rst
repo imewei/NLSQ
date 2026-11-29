@@ -191,6 +191,12 @@ Solutions:
 - Add bounds to constrain parameters
 - Use ``workflow='auto_global'`` for robust fitting
 
+A finite ``pcov`` does not prove that every parameter is determined. When the
+Jacobian is rank-deficient, for example because two parameters only appear as a
+sum, NLSQ emits an ``OptimizeWarning``: the uncertainties of the parameters that
+cannot be identified are not meaningful. If the covariance of such a fit cannot
+be verified numerically, ``pcov`` is all ``inf``.
+
 Absolute vs Relative Sigma
 --------------------------
 

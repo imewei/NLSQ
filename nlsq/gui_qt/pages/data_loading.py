@@ -50,10 +50,10 @@ FILE_FORMATS = [
 
 # File filters for dialog
 FILE_FILTERS = (
-    "All Supported Files (*.csv *.txt *.dat *.npz *.npy *.h5 *.hdf5);;"
+    "All Supported Files (*.csv *.txt *.dat *.asc *.npz *.h5 *.hdf5);;"
     "CSV Files (*.csv);;"
-    "Text Files (*.txt *.dat);;"
-    "NumPy Files (*.npz *.npy);;"
+    "Text Files (*.txt *.dat *.asc);;"
+    "NumPy Files (*.npz);;"
     "HDF5 Files (*.h5 *.hdf5);;"
     "All Files (*)"
 )

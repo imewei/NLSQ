@@ -24,7 +24,6 @@ NLSQ includes multiple stability layers:
        x,
        y,
        p0=[...],
-       stability="auto",  # Auto-detect issues
+       stability="auto",  # Pre-fit check; data is not modified
        fallback=True,  # Enable fallbacks
-       rescale_data=True,
-   )  # Normalize data
+   )

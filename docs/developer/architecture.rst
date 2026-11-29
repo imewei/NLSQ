@@ -151,7 +151,7 @@ The core optimization pipeline follows this class hierarchy:
        TrustRegionReflective     Main optimizer (trf.py)
             │                    - Inherits TrustRegionJITFunctions (trf_jit.py)
             ├── CommonJIT        - Variable scaling for bounds (common_jax.py)
-            │                    - tr_solver: None / 'exact' (SVD, default) / 'lsmr' / 'cg'
+            │                    - tr_solver: None/'exact' (SVD), 'lsmr' or 'cg' (both CG)
             ▼                    - Python ``while`` loop over JIT-compiled kernels
        Trust-region step         (SVD-based by default)
 
@@ -411,18 +411,19 @@ Numerical Stability
 Stability Guard
 ~~~~~~~~~~~~~~~
 
-``NumericalStabilityGuard`` (``stability/guard.py``) provides three modes:
+``curve_fit`` has three stability modes:
 
 - ``stability=False``: No checks (maximum performance)
-- ``stability='check'``: Warn only, no modifications
-- ``stability='auto'``: Detect and fix numerical issues
+- ``stability='check'``: Warn about problems in the data and ``p0``
+- ``stability='auto'``: The same checks; nothing is rescaled or modified
 
-Key thresholds:
+``NumericalStabilityGuard`` (``stability/guard.py``) checks Jacobians, only for
+``CurveFit(enable_stability=True)``:
 
 - Condition number threshold: 1e12
 - SVD skip for >10M Jacobian elements
-- Diagonal regularization of ill-conditioned Jacobians (``check_and_fix_jacobian``):
-  factor 1e-10 times the largest singular value
+- Non-finite Jacobian entries are replaced with 0; the guard's diagonal
+  regularization is not applied to the fit
 
 Fallback Chain
 ~~~~~~~~~~~~~~
@@ -694,7 +695,7 @@ Standard Optimization
        → AutoDiffJacobian (JAX autodiff)
        → TrustRegionReflective.trf()
            → Python while loop over JIT-compiled kernels
-           → trust-region subproblem: SVD (default), LSMR or CG
+           → trust-region subproblem: SVD (default) or CG ('lsmr' and 'cg')
        → OptimizeResult
        → pcov_from_jacobian()                → pcov
        → CurveFitResult (popt, pcov, statistics)

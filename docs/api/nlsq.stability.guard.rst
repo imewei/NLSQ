@@ -20,14 +20,18 @@ The ``stability`` parameter in :func:`~nlsq.core.minpack.curve_fit` controls
 numerical stability behavior:
 
 - ``stability=False`` (default): No stability checks. Maximum performance.
-- ``stability='check'``: Check for issues and warn, but don't modify data.
-- ``stability='auto'``: Automatically detect and fix numerical issues.
+- ``stability='check'``: Check for issues and log each one as a warning.
+- ``stability='auto'``: As ``'check'``, and also warn when data rescaling
+  (``rescale_data=True``) or ``p0`` normalization would have applied.
+
+Neither mode modifies the data or a numeric ``p0``.
 
 Key Features
 ------------
 
 - **Condition number estimation** via singular values (avoids full SVD overhead)
-- **Automatic data rescaling** for ill-conditioned problems
+- **Data rescaling** through ``apply_automatic_fixes``, called directly
+  (``curve_fit`` never rescales)
 - **Collinearity detection** among model parameters
 - **Parameter scale mismatch detection**
 - **Cholesky-with-fallback linear solver** for JIT-compatible robustness

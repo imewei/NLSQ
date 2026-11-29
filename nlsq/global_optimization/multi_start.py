@@ -134,7 +134,10 @@ def _format_tuple_mode(
     models/callbacks)."""
     if modes.keys() == {"timeit"}:
         # the winner's own tuple, with its solver timing
-        return _tag_timeit(result._timeit_out, modes, result["multistart_diagnostics"])
+        out = getattr(result, "_timeit_out", None)
+        if out is None:  # hybrid streaming ignored timeit, and warned
+            return result
+        return _tag_timeit(out, modes, result["multistart_diagnostics"])
     from nlsq.core.minpack import _apply_output_flags
 
     if n_rows is not None and modes.get("return_eval"):

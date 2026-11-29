@@ -196,7 +196,8 @@ def test_hook_filter_guard_holds_after_install():
 
     with warnings.catch_warnings():
         fa.install_warning_hook()
-        assert warnings.filters[:2] == fa._hook_filters  # else re-inserted per fit
+        installed = warnings.filters[: len(fa._hook_filters)]
+        assert installed == fa._hook_filters  # else re-inserted per fit
         before = list(warnings.filters)
         for _ in range(3):
             with fa.capture_fit_diagnostics():

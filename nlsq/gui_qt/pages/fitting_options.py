@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 
 from nlsq.gui_qt.plots.live_cost_plot import LiveCostPlotWidget
 from nlsq.gui_qt.presets import PRESETS
+from nlsq.gui_qt.session_state import SessionState
 from nlsq.gui_qt.theme import StatusPainter
 from nlsq.gui_qt.widgets.advanced_options import AdvancedOptionsWidget
 from nlsq.gui_qt.widgets.iteration_table import IterationTableWidget
@@ -38,6 +39,18 @@ if TYPE_CHECKING:
     from nlsq.gui_qt.theme import ThemeConfig
 
 __all__ = ["FittingOptionsPage"]
+
+# SessionState fields the Advanced tabs do not show; a recovered session may set them
+_SETTINGS_WITHOUT_CONTROL = (
+    "chunk_size",
+    "normalize",
+    "warmup_iterations",
+    "defense_preset",
+    "layer1_enabled",
+    "layer2_enabled",
+    "layer3_enabled",
+    "layer4_enabled",
+)
 
 
 class FitWorker(QObject):
@@ -97,7 +110,7 @@ class FittingOptionsPage(QWidget):
     - Guided/Advanced mode toggle
     - Preset selector (Fast/Robust/Quality) in Guided mode
     - Parameter configuration widget
-    - Advanced options (tolerances, multi-start, streaming)
+    - Advanced options (tolerances, multi-start)
     - Run/Abort buttons
     - Live cost function plot
     - Iteration history table
@@ -205,8 +218,12 @@ class FittingOptionsPage(QWidget):
         advanced_layout = QVBoxLayout(self._advanced_group)
         self._advanced_options = AdvancedOptionsWidget()
         # Full default option set: Guided runs/Reset must not inherit hidden
-        # Advanced-mode edits.
-        self._default_options = self._advanced_options.get_options()
+        # Advanced-mode edits, nor recovered settings that have no control.
+        defaults = SessionState()
+        self._default_options = {
+            **{name: getattr(defaults, name) for name in _SETTINGS_WITHOUT_CONTROL},
+            **self._advanced_options.get_options(),
+        }
         advanced_layout.addWidget(self._advanced_options)
         layout.addWidget(self._advanced_group)
         self._advanced_group.setVisible(False)
@@ -636,6 +653,9 @@ class FittingOptionsPage(QWidget):
         # setCurrentText is a no-op when already Robust: restore explicitly
         self._advanced_options.set_options(
             {**self._default_options, **PRESETS["Robust"]}
+        )
+        self._sync_options_to_state(
+            {name: self._default_options[name] for name in _SETTINGS_WITHOUT_CONTROL}
         )
         self._app_state.state.preset = "Robust"
         # manual initial guesses / bounds are options too (Run Fit reads them)

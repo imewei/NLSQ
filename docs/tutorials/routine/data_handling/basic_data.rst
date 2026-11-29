@@ -116,11 +116,12 @@ For best numerical stability, scale data if values are very large or small:
 
    # Adjust parameters back (depends on model)
 
-NLSQ can also automatically rescale data:
+``fit`` never rescales your data. If the parameters differ widely in magnitude, let
+the solver scale them:
 
 .. code-block:: python
 
-   popt, pcov = fit(model, x, y, p0=[...], rescale_data=True)
+   popt, pcov = fit(model, x, y, p0=[...], x_scale="jac")
 
 Multi-dimensional X
 -------------------

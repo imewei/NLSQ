@@ -260,9 +260,10 @@ evaluation limits directly under ``fitting``:
 When ``fitting.p0`` is omitted or ``auto``, the runner tries the model's
 ``estimate_p0`` helper. Omitted bounds use the model's ``bounds`` helper when
 available. ``model.auto_p0`` and ``model.auto_bounds`` do not control this behavior.
-Global workflow presets, multi-start, CMA-ES and distributed execution are
-available through the Python API; the CLI does not dispatch these workflows
-from ``workflow`` or ``global_optimization`` YAML keys.
+``fitting.method: multi-start`` or ``cmaes`` (finite bounds) selects a global
+search with default settings; no YAML keys tune it. Global workflow presets and
+distributed execution are available through the Python API; the CLI does not
+dispatch them from ``workflow`` or ``global_optimization`` YAML keys.
 
 Custom Models and the Security Validator
 ----------------------------------------
@@ -396,18 +397,28 @@ Scripting Examples
 JSON Output Format
 ------------------
 
-When using ``--stdout``, results are output as JSON:
+When using ``--stdout``, results are output as JSON. A two-parameter fit has
+this shape (values illustrative):
 
-.. code-block:: javascript
+.. code-block:: json
 
    {
-     "popt": [2.5, 10.2, 0.05],
-     "pcov": [[0.01, 0.0, 0.0], [0.0, 0.09, 0.0], [0.0, 0.0, 0.0004]],
-     "success": true,
-     "message": "Optimization converged",
-     "nfev": 42,
-     "cost": 0.0025
+     "popt": [2.5, 0.5],
+     "pcov": [[0.01, 0.0], [0.0, 0.0004]],
+     "uncertainties": [0.1, 0.02],
+     "statistics": {"r_squared": 0.998, "rmse": 0.05, "chi_squared": 0.25, "cost": 0.125},
+     "convergence": {
+       "iterations": 11,
+       "function_evals": 12,
+       "jacobian_evals": 12,
+       "status": "success",
+       "message": "`ftol` termination condition is satisfied.",
+       "final_cost": 0.125
+     },
+     "metadata": {"workflow_name": "my_fit", "dataset_id": "unknown", "model_id": "my_model"}
    }
+
+``uncertainty_warnings`` and ``parameter_names`` are added when they apply.
 
 See Also
 --------

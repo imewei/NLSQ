@@ -4,7 +4,7 @@ This gallery contains the same examples as `04_gallery/` but updated to use NLSQ
 v0.3.x advanced features:
 
 - **`fit()` API**: Unified entry point with automatic workflow selection
-- **Presets**: `'fast'`, `'robust'`, `'global'` for common use cases
+- **Multi-start**: `multistart=True, n_starts=...`
 - **`GlobalOptimizationConfig`**: Multi-start optimization for robust parameter estimation
 
 ## Relationship to 04_gallery/
@@ -22,36 +22,37 @@ v0.3.x advanced features:
 
 | File | Description | Key Features |
 |------|-------------|--------------|
-| `biology/dose_response.py` | EC50/IC50 determination | Hill equation, 4PL model, multi-drug comparison |
-| `biology/enzyme_kinetics.py` | Michaelis-Menten kinetics | K_M and V_max, competitive inhibition |
-| `biology/growth_curves.py` | Bacterial growth | Logistic growth, doubling time, growth phases |
+| `biology/dose_response.ipynb` | EC50/IC50 determination | Hill equation, 4PL model, multi-drug comparison |
+| `biology/enzyme_kinetics.ipynb` | Michaelis-Menten kinetics | K_M and V_max, competitive inhibition |
+| `biology/growth_curves.ipynb` | Bacterial growth | Logistic growth, doubling time, growth phases |
 
 ### Chemistry (2 examples)
 
 | File | Description | Key Features |
 |------|-------------|--------------|
-| `chemistry/reaction_kinetics.py` | Rate constant determination | 1st/2nd order kinetics, half-life, model selection |
-| `chemistry/titration_curves.py` | pKa determination | Henderson-Hasselbalch, buffer capacity, diprotic acids |
+| `chemistry/reaction_kinetics.ipynb` | Rate constant determination | 1st/2nd order kinetics, half-life, model selection |
+| `chemistry/titration_curves.ipynb` | pKa determination | Henderson-Hasselbalch, buffer capacity, diprotic acids |
 
 ### Engineering (3 examples)
 
 | File | Description | Key Features |
 |------|-------------|--------------|
-| `engineering/materials_characterization.py` | Stress-strain analysis | Young's modulus, yield strength, strain hardening |
-| `engineering/sensor_calibration.py` | Nonlinear sensor calibration | Polynomial models, model comparison, uncertainty |
-| `engineering/system_identification.py` | Transfer function fitting | Time constant, step response, rise/settling time |
+| `engineering/materials_characterization.ipynb` | Stress-strain analysis | Young's modulus, yield strength, strain hardening |
+| `engineering/sensor_calibration.ipynb` | Nonlinear sensor calibration | Polynomial models, model comparison, uncertainty |
+| `engineering/system_identification.ipynb` | Transfer function fitting | Time constant, step response, rise/settling time |
 
-### Physics (3 examples)
+### Physics (4 examples)
 
 | File | Description | Key Features |
 |------|-------------|--------------|
-| `physics/damped_oscillation.py` | Damping coefficient extraction | Quality factor, phase space, FFT analysis |
-| `physics/radioactive_decay.py` | Half-life determination | Exponential decay, uncertainty propagation |
-| `physics/spectroscopy_peaks.py` | Multi-peak deconvolution | Gaussian/Lorentzian, background subtraction |
+| `physics/damped_oscillation.ipynb` | Damping coefficient extraction | Quality factor, phase space, FFT analysis |
+| `physics/radioactive_decay.ipynb` | Half-life determination | Exponential decay, uncertainty propagation |
+| `physics/spectroscopy_peaks.ipynb` | Multi-peak deconvolution | Gaussian/Lorentzian, background subtraction |
+| `physics/surface_fitting_2d.ipynb` | 2D surface fitting | Rotated Gaussian, multi-peak, `auto_global` |
 
 ## API Patterns Demonstrated
 
-### Basic fit() with Preset
+### Basic fit() with Multi-Start
 
 ```python
 from nlsq import fit
@@ -142,13 +143,13 @@ popt, pcov = fit(
 )
 ```
 
-## When to Use Each Preset
+## How Many Starts
 
-| Preset | Multi-starts | Best For |
-|--------|--------------|----------|
-| `'fast'` | 1 | Well-conditioned problems, known good initial guess |
-| `'robust'` | 5 | Most applications, moderate noise, uncertain initial guess |
-| `'global'` | 20 | Multimodal problems, spectroscopy, complex models |
+| Call | Starts | Best For |
+|------|--------|----------|
+| default | 1 | Well-conditioned problems, known good initial guess |
+| `multistart=True, n_starts=5` | 5 | Most applications, moderate noise, uncertain initial guess |
+| `multistart=True, n_starts=20` | 20 | Multimodal problems, spectroscopy, complex models |
 
 ## Global Optimization is Critical For
 

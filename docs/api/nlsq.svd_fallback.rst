@@ -97,7 +97,7 @@ Evidence from XPCS fitting (50K points, 13 params):
 | Randomized SVD    | 30.18%     | 14.66%       | 6          |
 +-------------------+------------+--------------+------------+
 
-See ``tests/test_svd_regression.py`` for detailed regression tests.
+See ``tests/stability/test_svd_regression.py`` for detailed regression tests.
 
 See Also
 --------

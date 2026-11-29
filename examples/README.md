@@ -194,7 +194,7 @@ Your complete navigation guide:
    - **Time**: 30-40 min | **Level**: ●●○ Intermediate
 
 4. **Performance Optimization** (`performance_optimization_demo.ipynb`)
-   - Sparse Jacobian detection and sparse-aware optimization
+   - Sparse Jacobian detection and assembly (fits solve densely)
    - SparseJacobian memory reduction (depends on the sparsity pattern)
    - AdaptiveHybridStreamingOptimizer (huge datasets)
    - **Time**: 40-50 min | **Level**: ●●● Advanced
@@ -340,7 +340,7 @@ popt, pcov = curve_fit(model, x, y, p0=p0, multistart=True, n_starts=10)
 
 1. **fit() Quickstart** (`01_fit_quickstart.ipynb`)
    - Unified `fit()` function for any dataset size
-   - Presets: 'fast', 'robust', 'global', 'quality'
+   - Workflows: `'auto'`, `'auto_global'`, `'hpc'`
    - Comparison with `curve_fit()` and `curve_fit_large()`
    - **Time**: 15 min | **Level**: ●○○ Beginner
 
@@ -435,9 +435,9 @@ popt, pcov = fit(model, x, y, p0=p0, multistart=True, n_starts=15, sampler="lhs"
 | < 1,000 | Quickstart | Basic usage, GPU acceleration |
 | 1K - 10K | fit() Quickstart | Automatic workflow selection |
 | 10K - 100K | Large Dataset Demo | Memory management |
-| 100K - 1M | Workflow Tiers | CHUNKED tier, diagnostics |
-| 1M - 10M | Workflow Tiers + Streaming | STREAMING tier |
-| > 10M | HPC & Checkpointing | STREAMING_CHECKPOINT tier |
+| 100K - 1M | Workflow Tiers | Chunked strategy, diagnostics |
+| 1M - 10M | Workflow Tiers + Streaming | Streaming strategy |
+| > 10M | HPC & Checkpointing | `workflow="hpc"` |
 
 ### By Problem Type
 
@@ -445,17 +445,16 @@ popt, pcov = fit(model, x, y, p0=p0, multistart=True, n_starts=15, sampler="lhs"
 |---------|---------------------|--------------|
 | Simple fitting | fit() Quickstart | `fit()` with auto-selection |
 | Local minima | Multi-Start Basics | `GlobalOptimizationConfig` |
-| Noisy data | Optimization Goals | `OptimizationGoal.ROBUST` |
-| Production | YAML Configuration | File-based config |
+| Production | CLI workflows (`scripts/10_cli-commands`) | File-based config |
 | HPC cluster | HPC & Checkpointing | PBS Pro, checkpoints |
 
 ### By Experience Level
 
 | Level | Start Here | Then... |
 |-------|-----------|---------|
-| **Beginner** | Quickstart → fit() Quickstart | → Workflow Presets → Gallery |
+| **Beginner** | Quickstart → fit() Quickstart | → Workflow Tiers → Gallery |
 | **Intermediate** | fit() Quickstart → Multi-Start Basics | → Workflow Tiers → Advanced Gallery |
-| **Advanced** | Multi-Start Basics → Tournament Selection | → Auto Selection → HPC |
+| **Advanced** | Multi-Start Basics → CMA-ES Basic | → Auto Selection → HPC |
 
 ---
 
@@ -563,9 +562,10 @@ UserWarning: JAX is not using 64-bit precision
 ```
 RuntimeError: CUDA out of memory
 ```
-**Solution**: Use `goal="memory_efficient"` (or `curve_fit_large`)
+**Solution**: Cap memory with `workflow="auto"` and `memory_limit_gb` (or use
+`curve_fit_large`)
 ```python
-popt, pcov = fit(model, x, y, p0=p0, goal="memory_efficient")
+popt, pcov = fit(model, x, y, p0=p0, workflow="auto", memory_limit_gb=4.0)
 ```
 
 ### Stuck in local minimum

@@ -74,9 +74,7 @@ Keyboard Shortcuts
      - Run fit
    * - Ctrl+O
      - Open file
-   * - Ctrl+S
-     - Save session
+   * - Ctrl+PgDown / Ctrl+PgUp
+     - Next / previous page
    * - Ctrl+T
      - Toggle dark/light theme
-   * - Ctrl+Q
-     - Quit application

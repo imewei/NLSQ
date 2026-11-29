@@ -69,8 +69,8 @@ Keyboard Shortcuts
      - Open file
    * - Ctrl+T
      - Toggle theme
-   * - Ctrl+Q
-     - Quit
+   * - Ctrl+PgDown / Ctrl+PgUp
+     - Next / previous page
 
 Submodules
 ----------

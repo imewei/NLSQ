@@ -27,9 +27,8 @@ The CLI accepts these top-level keys (anything else is rejected with a
 - ``metadata``: free-form run description
 - ``validation``: input and result checks
 - ``visualization``: plot settings
-- ``hybrid_streaming``: streaming optimizer and defense layer configuration.
-  Read only by the GUI; ``nlsq fit`` accepts the key but does not apply it
-  (it logs a warning and fits with defaults)
+- ``hybrid_streaming``: accepted but not applied; ``nlsq fit`` logs a warning
+  and fits with defaults
 
 Multi-start search and memory controls have no YAML equivalent. Use the
 Python API instead (``curve_fit(..., multistart=True)`` and
@@ -57,50 +56,19 @@ Minimal example
 
 Run it with ``nlsq fit workflow.yaml``.
 
-Defense layers example (GUI only)
----------------------------------
+Hybrid streaming and defense layers
+-----------------------------------
 
-.. note::
+A ``hybrid_streaming`` YAML section does not change any fit. ``nlsq fit`` ignores
+it, and the desktop app neither loads it from a file nor passes any
+hybrid-streaming or defense setting to a fit.
 
-   ``nlsq fit`` does **not** apply the ``hybrid_streaming`` section; it logs
-   a warning and runs with default settings. The section is read only by the
-   GUI. From Python, pass the same settings as a ``HybridStreamingConfig`` to
-   ``curve_fit_large(..., strategy=Hybrid(config=config))``; see
-   :doc:`common_workflows`.
-
-Configure the 4-Layer Defense Strategy for warm-start refinement:
-
-.. code-block:: yaml
-
-   hybrid_streaming:
-     normalize: true
-     warmup_iterations: 300
-
-     defense_layers:
-       preset: strict  # or "relaxed", "scientific", "disabled"
-
-       # Fine-tune individual layers (optional)
-       layer1_warm_start:
-         enabled: true
-         threshold: 0.01
-
-       layer2_adaptive_lr:
-         enabled: true
-         lr_refinement: 1.0e-6
-         lr_careful: 1.0e-5
-         lr_exploration: 0.001
-
-       layer3_cost_guard:
-         enabled: true
-         tolerance: 0.05
-
-       layer4_step_clipping:
-         enabled: true
-         max_step_size: 0.1
-
-     telemetry:
-       enabled: true
-       export_format: prometheus
+To configure the optimizer, pass a ``HybridStreamingConfig`` from Python to
+``curve_fit_large(..., strategy=Hybrid(config=config))``, as in the warm-start
+example in :doc:`common_workflows`. The defense layers are its
+``enable_warm_start_detection``, ``warm_start_threshold``,
+``enable_adaptive_warmup_lr``, ``enable_cost_guard``, ``cost_increase_tolerance``,
+``enable_step_clipping`` and ``max_warmup_step_size`` fields.
 
 See :doc:`../reference/configuration` for the complete configuration reference.
 

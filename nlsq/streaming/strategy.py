@@ -17,7 +17,6 @@ so ``mock.patch("nlsq.streaming.<module>.<Class>")`` still takes effect and
 
 from __future__ import annotations
 
-import dataclasses
 import functools
 import warnings
 from collections.abc import Callable
@@ -98,7 +97,9 @@ class _HybridStrategy:
         # gtol maps onto gauss_newton_tol on a copy; without it the caller's
         # config object is passed through as is.
         if "gtol" in common:
-            config = dataclasses.replace(config, gauss_newton_tol=common["gtol"])
+            from nlsq.streaming.hybrid_config import replace_config
+
+            config = replace_config(config, gauss_newton_tol=common["gtol"])
         self.engine = AdaptiveHybridStreamingOptimizer(config=config)
 
     def fit(self, f: Any, x: Any, y: Any, p0: Any, /, **common: Any) -> Any:

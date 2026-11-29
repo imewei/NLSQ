@@ -237,8 +237,8 @@ class WorkflowRunner:
 
         if config.get("hybrid_streaming"):
             logger.warning(
-                "'hybrid_streaming' section is accepted but NOT applied by the CLI "
-                "(it is only read by the GUI); the fit runs with its defaults."
+                "'hybrid_streaming' section is accepted but NOT applied by the CLI; "
+                "the fit runs with its defaults."
             )
 
         # Step 1: Load data

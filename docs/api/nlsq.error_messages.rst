@@ -35,17 +35,14 @@ Example Usage
 
 .. code-block:: python
 
-   from nlsq.utils.error_messages import format_error_message
+   from nlsq.utils.error_messages import analyze_failure, format_error_message
 
-   try:
-       # Some operation that might fail
-       result = fit_function(data)
-   except ValueError as e:
-       # Get formatted error with helpful context
-       error_msg = format_error_message(
-           error_type="ValueError", message=str(e), context={"data_shape": data.shape}
-       )
-       raise ValueError(error_msg) from e
+   # result: an OptimizeResult whose success is False
+   reasons, recommendations = analyze_failure(
+       result, gtol=1e-8, ftol=1e-8, xtol=1e-8, max_nfev=200
+   )
+   message = format_error_message(reasons, recommendations, {"nfev": result.nfev})
+   raise RuntimeError(message)
 
 Error Categories
 ----------------

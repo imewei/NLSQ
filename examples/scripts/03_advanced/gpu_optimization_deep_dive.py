@@ -171,8 +171,8 @@ print("  → Keep array shapes consistent to avoid recompilation")
 
 # Trigger 2: Different dtypes
 print("\n2. Changing dtypes triggers recompilation:")
-print("  float32 vs float64 will trigger separate compilations")
-print("  → NLSQ requires float64 (enabled on import); keep dtypes consistent")
+print("  In your own jax.jit functions, float32 and float64 compile separately")
+print("  → NLSQ widens float32 data to float64, so its fits see one dtype")
 
 # Trigger 3: Different parameter counts
 print("\n3. Different model signatures trigger recompilation:")
