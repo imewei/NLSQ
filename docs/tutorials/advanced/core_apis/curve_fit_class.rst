@@ -101,7 +101,7 @@ module-level :func:`nlsq.curve_fit`, not of ``CurveFit.curve_fit``:
        x,
        y,
        p0=[...],
-       stability="auto",  # 'auto' or 'check': warn about issues, data is not modified
+       stability="auto",  # Warns about each issue; data is not modified
        fallback=True,  # Enable fallback strategies
    )
 

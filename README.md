@@ -440,7 +440,7 @@ print(f"Selected: {strategy}")  # "streaming", "chunked", or "standard"
 ```python
 from nlsq import curve_fit
 
-# Auto-detect and fix numerical issues
+# Pre-fit stability check; data and p0 are not modified
 popt, pcov = curve_fit(model, x, y, p0=p0, stability="auto")
 ```
 

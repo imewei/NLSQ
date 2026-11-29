@@ -47,12 +47,12 @@ Usage Examples
 Automatic Stability Checking
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-``curve_fit`` accepts ``stability="auto"`` (check and fix what is safe to fix),
-``stability="check"`` (warn only) or ``stability=False`` (default, no checks). Ill-conditioned
-data, large data ranges and parameter scale mismatches are reported as warnings but not
-rescaled, because rescaling cannot be inverted soundly for an arbitrary model.
-Use ``x_scale="jac"`` for solver-internal scaling. Non-finite data is controlled by
-``nan_policy`` and ``check_finite``, not by ``stability``.
+``curve_fit`` accepts ``stability="check"`` (log each issue as a warning),
+``stability="auto"`` (the same, and also warn when data rescaling or ``p0``
+normalization would have applied) or ``stability=False`` (default, no checks). Neither
+mode modifies the data or a numeric ``p0``, because rescaling cannot be inverted soundly
+for an arbitrary model. Use ``x_scale="jac"`` for solver-internal scaling. Non-finite
+data is controlled by ``nan_policy`` and ``check_finite``, not by ``stability``.
 
 .. code-block:: python
 
@@ -94,9 +94,10 @@ Manually check problem stability before fitting. The report is a ``dict``:
 Applying Fixes
 ~~~~~~~~~~~~~~
 
-``apply_automatic_fixes`` rescales the data when the report calls for it and
-replaces non-finite values. The returned ``fix_info`` records the transformation so
-that it can be undone:
+Unlike ``curve_fit``, ``apply_automatic_fixes`` returns changed copies: when the
+report calls for it, it rescales the data and divides each ``p0`` value by its order
+of magnitude, and it replaces non-finite values. ``fix_info`` records the data offsets
+and scales only, so keep your original data and ``p0``:
 
 .. code-block:: python
 
@@ -113,7 +114,7 @@ that it can be undone:
     popt, pcov = curve_fit(model, x_fixed, y_fixed, p0=p0_fixed)
 
 Set ``rescale_data=False`` to keep physical units and ``replace_nonfinite=False`` to
-leave NaN/Inf handling to ``curve_fit``.
+leave NaN/Inf handling to ``curve_fit``. The ``p0`` normalization has no switch.
 
 Condition Number Monitoring
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~

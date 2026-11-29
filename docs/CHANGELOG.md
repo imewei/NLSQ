@@ -1,6 +1,19 @@
 # Documentation Changelog
 
 ## Unreleased
+- `HybridStreamingConfig` docstring: `warmup_learning_rate` is ordered against the deprecated warmup rates only when
+  one of them is set.
+- Stability pages and docstrings: `stability="auto"` now warns about each issue, as `"check"` does.
+  `howto/configure_yaml` no longer names the removed GUI Streaming and Defense Layers tabs.
+- Docstrings and `explanation/numerical_stability` say that a non-default `max_jacobian_elements_for_svd` warns and
+  that `warmup_lr_refinement`/`warmup_lr_careful` are deprecated.
+- `stability="auto"` is no longer described as fixing or rescaling anything (API pages, README, two tutorials, the
+  `CurveFit` page and docstrings). `howto/configure_yaml` replaces the `hybrid_streaming` defense-layer and
+  telemetry YAML example, which nothing applies, with the Python configuration route.
+- Docstrings now say that `max_jacobian_elements_for_svd` has no effect in `curve_fit` and `curve_fit_large`, which
+  hybrid streaming routes ignore or reject `timeit`, and that `warmup_lr_refinement`/`warmup_lr_careful` are not read;
+  `howto/configure_yaml` drops the Layer 2 rate keys that nothing reads; the defense-layer and hybrid streaming API
+  examples set the `lbfgs_*_step_size` fields instead.
 - Accuracy pass against `main@b99ec466`: corrected pages that contradicted the code on large-data routing and APIs,
   `workflow='hpc'` checkpointing, GUI shortcuts, presets, loading and export, hybrid streaming presets and options,
   CLI global methods, color schemes, `--verbose` and JSON output, troubleshooting messages and JAX CUDA extras,

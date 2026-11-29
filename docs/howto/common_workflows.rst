@@ -134,8 +134,8 @@ Strategy prevents L-BFGS warmup from overshooting when starting near the optimum
 
 .. note::
 
-   This is a Python-only workflow. ``nlsq fit`` does not apply a
-   ``hybrid_streaming`` YAML section (it is read only by the GUI).
+   This is a Python-only workflow. A ``hybrid_streaming`` YAML section is applied
+   by neither ``nlsq fit`` nor the desktop app.
 
 .. code-block:: python
 

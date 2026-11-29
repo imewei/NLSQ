@@ -110,7 +110,7 @@ class FitConfig:
     absolute_sigma: bool = False
     check_finite: bool = True
     auto_bounds: bool = False
-    # Hybrid-streaming-only controls: carried for reporting, not used by fit().
+    # Hybrid-streaming controls: carried for reporting, never passed to fit().
     normalize: bool = True
     warmup_iterations: int = 200
     defense_preset: str | None = None
@@ -488,8 +488,8 @@ def _note_ignored_streaming_controls(config: FitConfig, notes: list[str]) -> Non
     ]
     if ignored:
         notes.append(
-            f"{', '.join(ignored)} apply only to hybrid-streaming runs and "
-            "are not used by this fit"
+            f"{', '.join(ignored)}: not used; the GUI does not pass "
+            "hybrid-streaming or defense settings to any fit"
         )
 
 
@@ -631,7 +631,7 @@ def execute_fit(
     if config.chunk_size != FitConfig().chunk_size:
         notes.append("chunk size is not configurable here and was ignored")
 
-    # Streaming/defense controls only configure hybrid-streaming runs.
+    # Streaming/defense controls are never passed to fit(), whatever it selects.
     _note_ignored_streaming_controls(config, notes)
 
     # Add method if not auto-selecting

@@ -33,7 +33,8 @@ The ``stability`` parameter in ``curve_fit()`` controls behavior:
      - Warn about issues
      - Debugging, identify problems
    * - ``stability='auto'``
-     - Detect issues and warn; data and ``p0`` are never rescaled or modified
+     - Warn about issues, as ``'check'`` does, and about skipped rescaling;
+       data and ``p0`` are never modified
      - Production use, challenging problems
 
 Basic Usage
@@ -102,7 +103,8 @@ Jacobian Checks
 ---------------
 
 ``curve_fit(stability=...)`` checks the data and ``p0`` only. It does not
-inspect the Jacobian, so ``max_jacobian_elements_for_svd`` has no effect on a
+inspect the Jacobian, so ``max_jacobian_elements_for_svd`` (which ``curve_fit``
+warns about) has no effect on a
 ``curve_fit`` call. The Jacobian guard runs for
 ``CurveFit(enable_stability=True)``:
 
@@ -225,12 +227,6 @@ Slow Optimization
    .. code-block:: python
 
       popt, pcov = curve_fit(model, x, y, p0=p0, stability=False)
-
-2. Use check mode instead of auto:
-
-   .. code-block:: python
-
-      popt, pcov = curve_fit(model, x, y, p0=p0, stability="check")
 
 Ill-Conditioned Problems
 ~~~~~~~~~~~~~~~~~~~~~~~~

@@ -11,10 +11,13 @@ The stability parameter in curve_fit() controls numerical stability behavior:
 
 - ``stability=False`` (default): No stability checks. Maximum performance.
 - ``stability='check'``: Check for issues and warn, but don't modify data.
-- ``stability='auto'``: Detect numerical issues and log them. ``curve_fit``
-  never modifies ``xdata``/``ydata``/``p0`` in this mode (see item 3 below);
-  like ``'check'``, it only enables the Jacobian check, algorithm selection
-  and ``x_scale`` selection.
+- ``stability='auto'``: As ``'check'``, and also warn when data rescaling or
+  ``p0`` normalization would have applied. ``curve_fit`` never modifies
+  ``xdata``/``ydata``/``p0`` in this mode (see item 3 below).
+
+In ``curve_fit`` both modes examine the data and ``p0`` only. The Jacobian
+check, algorithm selection and ``x_scale`` selection belong to
+``CurveFit(enable_stability=True)``.
 
 Key Design Decisions (v0.3.0)
 =============================

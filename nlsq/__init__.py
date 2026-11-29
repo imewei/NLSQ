@@ -1055,8 +1055,8 @@ def curve_fit_large(
         stop short: check such results. ``compute_covariance=False`` skips
         both routes (and their warnings).
     stability : {'auto', 'check', False}, optional
-        Stability checks, as in ``curve_fit``: 'auto' and 'check' warn without
-        modifying data, False skips the checks. Only the in-memory path applies it;
+        Stability checks, as in ``curve_fit``: 'auto' and 'check' report
+        issues without modifying data, False skips the checks. Only the in-memory path applies it;
         the default exact path and the chunked path ignore it without a warning
         (see "Options ignored by chunked processing"). Must stay at its default
         with ``method="exact_streaming"``; ignored with a warning by
@@ -1065,9 +1065,12 @@ def curve_fit_large(
         As in ``curve_fit``: no data is rescaled; with ``stability='auto'`` it only
         controls a warning. Same restrictions as ``stability``. Default: True.
     max_jacobian_elements_for_svd : int, optional
-        Largest Jacobian (m x n elements) for which the stability checks compute
-        an SVD, as in ``curve_fit``. Same restrictions as ``stability``.
-        Default: 10,000,000.
+        Accepted, but it has no effect, as in ``curve_fit``: no
+        ``curve_fit_large`` path inspects the Jacobian with the stability guard.
+        A non-default value warns on the in-memory and hybrid streaming paths;
+        the default exact and chunked paths ignore it silently.
+        Must stay at its default with ``method="exact_streaming"``; ignored with
+        a warning by ``method="hybrid_streaming"``. Default: 10,000,000.
     memory_limit_gb : float, optional
         Maximum memory usage in GB.
     auto_size_detection : bool, optional
