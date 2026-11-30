@@ -1,7 +1,7 @@
 # Graph Report - NLSQ  (2026-11-29)
 
 ## Corpus Check
-- 804 files · ~1,059,918 words
+- 804 files · ~1,060,141 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 80 file(s) not represented in the graph (top: .ipynb 55, .csv 11, .npz 4)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `71b3a8ff`
+- Built from commit: `e05ea94f`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -743,10 +743,10 @@
   docs/agents/audit-loop-2026-11-05.md → nlsq/gui_qt/session_state.py
 - `Independent numerical patch review — 2026-11-04` --references--> `LeastSquares`  [INFERRED]
   docs/agents/audit-numerical-review-2026-11-04.md → nlsq/core/least_squares.py
-- `NLSQ complexity audit — 2026-11-04` --references--> `TrustRegionJITFunctions`  [INFERRED]
-  docs/agents/audit-complexity-2026-11-04.md → nlsq/core/trf_jit.py
 - `NLSQ complexity audit — 2026-11-04` --references--> `FallbackResult`  [INFERRED]
   docs/agents/audit-complexity-2026-11-04.md → nlsq/stability/fallback.py
+- `nlsq.stability.fallback.RescaleProblemStrategy (API page)` --references--> `RescaleProblemStrategy`  [EXTRACTED]
+  docs/api/generated/nlsq.stability.fallback.RescaleProblemStrategy.rst → nlsq/stability/fallback.py
 
 ## Import Cycles
 - 3-file cycle: `nlsq/core/__init__.py -> nlsq/core/trf.py -> nlsq/core/trf_jit.py -> nlsq/core/__init__.py`
@@ -3107,17 +3107,17 @@ Cohesion: 0.43
 Nodes (4): _data(), _f(), _ssr(), test_workflow_default_n_starts_is_ten_not_one()
 
 ## Ambiguous Edges - Review These
+- `Removed domain workflow presets mapped to core presets` → `fit() presets table (default/fast/precise/global/streaming)`  [AMBIGUOUS]
+  docs/howto/migration.rst · relation: conceptually_related_to
 - `fit() workflow selection (auto, auto_global, hpc)` → `fit() presets table (default/fast/precise/global/streaming)`  [AMBIGUOUS]
   docs/reference/configuration.rst · relation: conceptually_related_to
-- `fit() presets table (default/fast/precise/global/streaming)` → `Removed domain workflow presets mapped to core presets`  [AMBIGUOUS]
-  docs/howto/migration.rst · relation: conceptually_related_to
 - `sample_data_with_nan.txt fixture (NaN and Inf values)` → `NLSQ Test Suite (tests README)`  [AMBIGUOUS]
   tests/README.md · relation: conceptually_related_to
 - `Migration from removed presets (v0.6.3) to workflow + tolerances` → `fit() presets fast/robust/global (1/5/20 multi-starts)`  [AMBIGUOUS]
   examples/notebooks/09_gallery_advanced/README.md · relation: conceptually_related_to
 
 ## Knowledge Gaps
-- **386 isolated node(s):** `Robust Loss Functions (soft_l1, huber, cauchy, arctan)`, `curve_fit full_output Mode`, `TRFProfiler`, `nlsq config command`, `nlsq gui command` (+381 more)
+- **386 isolated node(s):** `Common JAX Pitfalls (traced shapes, in-place ops, Python control flow)`, `JAX Device Placement (CPU/GPU)`, `vmap Batching`, `Robust Loss Functions (soft_l1, huber, cauchy, arctan)`, `curve_fit full_output Mode` (+381 more)
   These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 11767 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **215 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
@@ -3125,20 +3125,20 @@ Nodes (4): _data(), _f(), _ssr(), test_workflow_default_n_starts_is_ten_not_one(
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `curve_fit()` connect `curve_fit` to `04_gallery/physics/radioactive_decay.py`, `DiagnosticsConfig`, `TestTRFCoverage`, `trf.py`, `TestHostDeviceTransferReduction`, `ExportPage`, `safe_dumps`, `test_callbacks.py`, `numpy`, `.test_sparse_infrastructure_no_regression`, `TestFinalCoverage`, `NumericalStabilityGuard`, `MemoryBudgetSelector`, `04_gallery/chemistry/reaction_kinetics.py`, `hybrid_config.py`, `numpy`, `AddParameterBoundsStrategy`, `LDMemoryConfig`, `test_exact_lm.py`, `test_adaptive_hybrid_review_fixes.py`, `test_curvefit_golden_master.py`, `TrustRegionReflective`, `core/test_f1_round2_2026_11_18.py`, `.test_scipy_compatibility_exponential_model`, `FallbackOrchestrator`, `minpack.py`, `test_hybrid_config.py`, `ResultsPage`, `TestErrorMessageContent`, `CurveFitResult`, `LossFunctionsJIT`, `core/test_audit_standards_2026_11_04.py`, `test_result.py`, `TestBackwardCompatibility`, `test_review_2026_11_18_r2_f7.py`, `fit`, `fit_adapter.py`, `.least_squares`, `profile_optimization`, `.fit`, `TestLinearFunction`, `linear`, `TestEdgeCases`, `streaming/test_review_2026_11_18_r2_f4.py`, `nlsq/__init__.py`, `get_defense_telemetry`, `TestBugFixRegressions`, `test_core_batch_a_review_2026_11_15.py`, `model`, `solve_with_cholesky_fallback`, `test_algorithm_efficiency.py`, `TestFallbackIntegration`, `nlsq/config.py`, `sparse_jacobian.py`, `fallback.py`, `transform_to_bounds`, `common_scipy.py`, `SparseOptimizer`, `TestEnhancedErrorMessages`, `test_numerical_correctness.py`, `cmaes_optimizer.py`, `test_review_2026_11_12_core.py`, `exponential_decay`, `TestTRFBasic`, `test_prepare_problem_characterization.py`, `curve_fit_large`, `Exact`, `jax`, `test_review_2026_11_26_b1_r2.py`, `center_samples_around_p0`, `test_review_2026_11_26_b3_exact.py`, `TestEstimateInitialParameters`, `test_compute_covariance.py`, `test_review_2026_11_26_b7_utils.py`, `infer_bounds`, `TestComprehensiveCoverage`, `jax_numpy`, `CurveFit`, `test_problem.py`, `test_adaptive_hybrid_round2_fixes.py`, `profiling.py`, `test_hybrid_prepare_problem.py`, `TestInitModule`, `test_review_2026_11_26_b1_fit.py`, `test_core_c_review_2026_11_15.py`, `test_f2_review_2026_11_18.py`, `TestTargetCoverage`, `test_sparse_activation.py`, `test_wrapper_cache.py`, `TestSeedLMAlpha`, `TestAdditionalCoverage`, `CMAESOptimizer`, `test_custom_vjp_instances_do_not_share_a_bwd_rule`, `TestConvergenceGuarantees`, `test_overlapping_multistart_threads_do_not_leak_filters`, `auto_select_algorithm`, `TestValidatorIntegration`, `visualization.py`, `test_bind_ignores_concurrent_writes_to_shared_instance_state`, `integration/test_integration.py`, `result_enhancements_demo.py`, `RescaleProblemStrategy`, `test_functions.py`, `test_r4_validation.py`, `test_cmaes_review_2026_11_07.py`, `test_r5_fixes.py`, `test_review_2026_11_04_core.py`, `TestDefenseLayersCurveFitIntegration`, `exponential_model`, `model`, `sigmoid`, `memory_manager.py`, `matplotlib_pyplot`, `test_core_review_2026_10_29.py`, `test_review_2026_11_04c_chunked_fixes.py`, `polynomial`, `test_review_2026_11_11_hybrid_round7.py`, `TestJAXTracingCompatibility`, `types`, `TestRefactoringValidation`, `gaussian`, `_linear`, `test_review_2026_11_11_callbacks_cmaes_p0.py`, `model`, `test_review_2026_11_18_f2_core.py`, `exponential_model`, `pytest`, `cost`, `test_covariance_characterization.py`, `enhanced_error_messages_demo.py`, `result/__init__.py`, `exponential_model`, `test_decomposition_performance.py`, `TestAlgorithmSelectorBasic`, `TestAllFeaturesComined`, `04_gallery/chemistry/titration_curves.py`, `types`, `04_gallery/biology/enzyme_kinetics.py`, `MemoryConfig`, `least_squares.py`, `test_host_device_transfers.py`, `TestEndToEndIntegration`, `04_gallery/engineering/sensor_calibration.py`, `test_r10_cmaes_direct_nan_policy.py`, `BenchmarkResults`, `test_hybrid_2d_x_routes.py`, `warnings`, `TestAlgorithmSelector`, `TestNumericalEquivalence`?**
-  _High betweenness centrality (0.080) - this node is a cross-community bridge._
+  _High betweenness centrality (0.075) - this node is a cross-community bridge._
 - **Are the 16 inferred relationships involving `curve_fit()` (e.g. with `read_host()` and `.curve_fit()`) actually correct?**
   _`curve_fit()` has 16 INFERRED edges - model-reasoned connections that need verification._
-- **What connects `Robust Loss Functions (soft_l1, huber, cauchy, arctan)`, `curve_fit full_output Mode`, `TRFProfiler` to the rest of the system?**
+- **What connects `Common JAX Pitfalls (traced shapes, in-place ops, Python control flow)`, `JAX Device Placement (CPU/GPU)`, `vmap Batching` to the rest of the system?**
   _386 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `.register` be split into smaller, more focused modules?**
   _Cohesion score 0.01526520718908744 - nodes in this community are weakly interconnected._
-- **Why does `NLSQ CLI Command Demonstrations (README)` connect `NLSQ CLI Command Demonstrations (README)` to `CLI Reference`, `aggregate_batch_results.py`?**
-  _High betweenness centrality (0.039) - this node is a cross-community bridge._
+- **Why does `HybridStreamingConfig` connect `HybridStreamingConfig` to `calculate_adaptive_tolerances`, `test_covariance_characterization.py`, `test_r2_validation.py`, `test_x64_mandatory.py`, `test_callbacks.py`, `numpy`, `test_normal_equations_characterization.py`, `test_large_strategy_routing.py`, `TestDefenseLayersCurveFitIntegration`, `test_cg_solver.py`, `hybrid_config.py`, `MemoryBudgetSelector`, `AdaptiveHybridStreamingOptimizer`, `test_ineffective_option_warnings.py`, `test_review_2026_11_16_streaming_hybrid_r1.py`, `CheckpointManager`, `test_narrow_callback_outputs.py`, `result/__init__.py`, `tempfile`, `DefenseLayerTelemetry`, `jax`, `LDMemoryConfig`, `test_review_2026_11_26_b1_r2.py`, `large_fit.py`, `matplotlib_pyplot`, `test_adaptive_hybrid_review_fixes.py`, `core/test_f1_round2_2026_11_18.py`, `h5py`, `test_compute_covariance.py`, `minpack.py`, `test_hybrid_config.py`, `test_adaptive_hybrid_active_set_perf.py`, `infer_bounds`, `Chunked`, `core/test_audit_standards_2026_11_04.py`, `jax_numpy`, `CurveFit`, `test_warmup_defense_layers.py`, `lbfgs_step_fns`, `test_review_2026_11_11_hybrid_round7.py`, `test_review_2026_11_18_f3_hybrid.py`, `least_squares.py`, `test_residual_group_label_validation.py`, `test_adaptive_hybrid_round2_fixes.py`, `run_fit`, `fit`, `GaussNewtonPhase`, `Auto`, `test_review_2026_11_26_b1_fit.py`, `test_core_c_review_2026_11_15.py`, `.test_checkpoint_resume_from_phase1`, `.fit`, `build_large_strategy`, `streaming/test_review_2026_11_11_round7_sec.py`, `nlsq/__init__.py`, `get_defense_telemetry`, `TestPhase1LbfgsWarmup`, `PhaseOrchestrator`, `_linear`, `TestBugFixRegressions`, `test_review_2026_11_18_r2_f3_hybrid.py`, `test_review_2026_11_12_f9_streaming.py`, `model`, `._fit_chunked`, `test_algorithm_efficiency.py`, `test_hybrid_2d_x_routes.py`, `WarmupPhase`, `warnings`, `test_large_fit_legacy_shim.py`?**
+  _High betweenness centrality (0.062) - this node is a cross-community bridge._
 
 ### Low-confidence Hints
 _AMBIGUOUS edges — the extractor was unsure. Verify before acting on these._
 
-- **What is the exact relationship between `fit() workflow selection (auto, auto_global, hpc)` and `fit() presets table (default/fast/precise/global/streaming)`?**
+- **What is the exact relationship between `Removed domain workflow presets mapped to core presets` and `fit() presets table (default/fast/precise/global/streaming)`?**
   _Edge tagged AMBIGUOUS (relation: conceptually_related_to) - confidence is low._
-- **What is the exact relationship between `fit() presets table (default/fast/precise/global/streaming)` and `Removed domain workflow presets mapped to core presets`?**
+- **What is the exact relationship between `fit() workflow selection (auto, auto_global, hpc)` and `fit() presets table (default/fast/precise/global/streaming)`?**
   _Edge tagged AMBIGUOUS (relation: conceptually_related_to) - confidence is low._
