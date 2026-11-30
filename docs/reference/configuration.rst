@@ -48,6 +48,7 @@ Environment Variables
 ----------------------
 
 .. list-table::
+   :class: longtable
    :header-rows: 1
    :widths: 30 50 20
 

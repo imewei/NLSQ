@@ -145,6 +145,10 @@ autodoc_member_order = "bysource"
 autodoc_typehints = "description"
 autodoc_typehints_description_target = "documented"
 
+# One parameter per line for long signatures: in the PDF a long one cannot
+# otherwise break across pages.
+python_maximum_signature_line_length = 80
+
 # Configure autodoc to not warn about duplicate descriptions
 autodoc_warningiserror = False
 
@@ -478,11 +482,64 @@ latex_elements = {
     "papersize": "letterpaper",
     "pointsize": "11pt",
     "cmappkg": "",
+    # hmargin: 0.03in narrower than the default 1in, so the longest class signature fits.
+    "sphinxsetup": (
+        "verbatimforcewraps=true,verbatimmaxoverfull=0,hmargin={0.97in,0.97in}"
+    ),
+    # 80-column code blocks and diagrams are wider than the text at body size.
+    "fvset": r"\fvset{fontsize=\small}",
+    # Sphinx rolls longtable back to v4.13, whose \LT@p@ftntext is not \long, so
+    # hyperref's \CheckCommand warns. Same body, declared \long before hyperref.
+    "extrapackages": r"""
+\makeatletter
+\long\def\LT@p@ftntext#1{%
+  \edef\@tempa{\the\LT@p@ftn\noexpand\footnotetext[\the\c@footnote]}%
+  \global\LT@p@ftn\expandafter{\@tempa{#1}}}
+\makeatother
+""",
     "preamble": r"""
 \usepackage{unicode-math}
 \usepackage{bm}
 \setlength{\headheight}{13.6pt}
 \addtolength{\topmargin}{-1.6pt}
+\usepackage{etoolbox}
+% One index column: dotted module paths do not fit in two.
+\usepackage[columns=1,font=footnotesize,justific=raggedright]{idxlayout}
+\raggedbottom
+% Narrow table columns: smaller type and a floor on the column width.
+\AtBeginEnvironment{tabulary}{\footnotesize}
+\setlength{\tymin}{46pt}
+% framed.sty counts on page shrink when it splits a code block or admonition box,
+% which leaves a piece up to 3.4pt too tall (or underfull). Tolerated there only.
+\AtBeginEnvironment{sphinxVerbatim}{\vfuzz=3.5pt \vbadness=10000 }
+\AtBeginEnvironment{sphinxheavybox}{\vfuzz=3.5pt \vbadness=10000 }
+\makeatletter
+% Room for four-digit page numbers in the contents.
+\renewcommand*\@pnumwidth{2.4em}
+\renewcommand*\@tocrmarg{3.4em}
+% Ragged right in text, lists and table cells: long identifiers cannot justify.
+\AtBeginDocument{\@rightskip\@flushglue\rightskip\@rightskip}
+\appto\@arrayparboxrestore{\@rightskip\@flushglue\rightskip\@rightskip}
+% Let identifiers wrap after underscores.
+\AtBeginDocument{%
+  \let\nlsq@underscore\_%
+  \protected\def\_{\nlsq@underscore\allowbreak}%
+  \pdfstringdefDisableCommands{\def\_{\textunderscore}}}
+% A code block inside a framed box cannot break across pages, so long Examples
+% and Notes boxes ran off the page. Draw those two with rules only.
+\let\nlsq@boxed\sphinxadmonition
+\let\nlsq@endboxed\endsphinxadmonition
+\renewenvironment{sphinxadmonition}[2]{%
+  \ifboolexpr{test {\ifstrequal{#2}{Examples}} or test {\ifstrequal{#2}{Example}}
+              or test {\ifstrequal{#2}{Notes}}}
+    {\def\nlsq@end{\end{sphinxlightbox}}%
+     \sphinxcolorlet{spx@notice@bordercolor}{sphinx#1BorderColor}%
+     \spx@notice@border 1pt\relax
+     \begin{sphinxlightbox}\sphinxstrong{#2}\par}%
+    {\def\nlsq@end{\nlsq@endboxed}%
+     \nlsq@boxed{#1}{#2}}%
+}{\nlsq@end}
+\makeatother
 """,
 }
 
