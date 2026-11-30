@@ -145,6 +145,10 @@ autodoc_member_order = "bysource"
 autodoc_typehints = "description"
 autodoc_typehints_description_target = "documented"
 
+# One parameter per line for signatures over 80 characters, in HTML and PDF: wrapped
+# as one block, a long signature ran off a PDF page.
+python_maximum_signature_line_length = 80
+
 # Configure autodoc to not warn about duplicate descriptions
 autodoc_warningiserror = False
 
@@ -478,11 +482,62 @@ latex_elements = {
     "papersize": "letterpaper",
     "pointsize": "11pt",
     "cmappkg": "",
+    # hmargin: margins 0.03in narrower than the default 1in, so the longest class
+    # signature fits.
+    "sphinxsetup": "verbatimforcewraps=true,verbatimmaxoverfull=0,hmargin=0.97in",
+    # 80-column code blocks and diagrams are wider than the text at body size.
+    "fvset": r"\fvset{fontsize=\small}",
+    # Sphinx rolls longtable back to v4.13, whose \LT@p@ftntext is not \long, so
+    # hyperref's \CheckCommand warns. Same body, declared \long before hyperref.
+    "extrapackages": r"""
+\makeatletter
+\long\def\LT@p@ftntext#1{%
+  \edef\@tempa{\the\LT@p@ftn\noexpand\footnotetext[\the\c@footnote]}%
+  \global\LT@p@ftn\expandafter{\@tempa{#1}}}
+\makeatother
+""",
     "preamble": r"""
 \usepackage{unicode-math}
 \usepackage{bm}
 \setlength{\headheight}{13.6pt}
 \addtolength{\topmargin}{-1.6pt}
+\usepackage{etoolbox}
+% One index column: dotted module paths do not fit in two.
+\usepackage[columns=1,font=footnotesize]{idxlayout}
+% Narrow table columns: smaller type and a floor on the column width.
+\AtBeginEnvironment{tabulary}{\footnotesize}
+\setlength{\tymin}{46pt}
+% Splitting a code block or admonition box across pages (framed.sty) can leave a
+% piece up to 3.4pt too tall, or underfull. Tolerated inside those two only.
+\AtBeginEnvironment{sphinxVerbatim}{\vfuzz=3.5pt \vbadness=10000 }
+\AtBeginEnvironment{sphinxheavybox}{\vfuzz=3.5pt \vbadness=10000 }
+\makeatletter
+% Room for four-digit page numbers in the contents.
+\renewcommand*\@pnumwidth{2.4em}
+% Ragged right in text, lists and table cells: long identifiers cannot justify.
+\AtBeginDocument{\@rightskip\@flushglue\rightskip\@rightskip}
+\appto\@arrayparboxrestore{\@rightskip\@flushglue\rightskip\@rightskip}
+% Let identifiers wrap after underscores.
+\AtBeginDocument{%
+  \let\nlsq@underscore\_%
+  \protected\def\_{\nlsq@underscore\allowbreak}}
+% Some code blocks inside a framed box do not break across pages, so Examples and
+% Notes boxes ran off the page. Draw those (also "Example") with rules only; any
+% other title stays boxed. The \needspace keeps a heading with what follows it.
+\let\nlsq@boxed\sphinxadmonition
+\let\nlsq@endboxed\endsphinxadmonition
+\renewenvironment{sphinxadmonition}[2]{%
+  \ifboolexpr{test {\ifstrequal{#2}{Examples}} or test {\ifstrequal{#2}{Example}}
+              or test {\ifstrequal{#2}{Notes}}}
+    {\def\nlsq@end{\end{sphinxlightbox}}%
+     \sphinxcolorlet{spx@notice@bordercolor}{sphinx#1BorderColor}%
+     \spx@notice@border 1pt\relax
+     \needspace{8\baselineskip}%
+     \begin{sphinxlightbox}\sphinxstrong{#2}\par}%
+    {\def\nlsq@end{\nlsq@endboxed}%
+     \nlsq@boxed{#1}{#2}}%
+}{\nlsq@end}
+\makeatother
 """,
 }
 
@@ -535,10 +590,20 @@ def _write_removed_page_redirects(app, exception):
         )
 
 
+# -- Issue-code list ----------------------------------------------------------
+# The class docstring hides the dict's value: printed as one signature, it ran off a
+# PDF page. List the entries as bullets instead.
+def _list_recommendations(app, what, name, obj, options, lines):
+    if name == "nlsq.diagnostics.RECOMMENDATIONS":
+        bullets = [f"* ``{code}``: {text}" for code, text in obj.items()]
+        lines.extend(["", *bullets, ""])
+
+
 # -- Sphinx setup hook -------------------------------------------------------
 def setup(app):
     """Configure Sphinx after initialization."""
     app.connect("build-finished", _write_removed_page_redirects)
+    app.connect("autodoc-process-docstring", _list_recommendations)
     import logging as _logging
     import re
 

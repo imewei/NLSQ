@@ -17,7 +17,7 @@ BUILDDIR      = _build
 # Explicit Sphinx builder targets (replaces unsafe catch-all "%" rule
 # which routes ANY unknown target to Sphinx and breaks when invoked
 # with non-builder names like "clean-all").
-.PHONY: help clean html dirhtml singlehtml latex latexpdf text man linkcheck doctest
+.PHONY: help clean html dirhtml singlehtml latex latexpdf latexpdf-check text man linkcheck doctest
 
 # Put it first so that "make" without argument is like "make help".
 help:
@@ -38,3 +38,10 @@ clean:
 # $(O) is meant as a shortcut for $(SPHINXOPTS).
 html dirhtml singlehtml latex latexpdf text man linkcheck doctest:
 	@$(SPHINXBUILD) -M $@ "$(SOURCEDIR)" "$(BUILDDIR)" $(SPHINXOPTS) $(O)
+
+# PDF build that fails on a Sphinx warning or an unclean final LaTeX log. CI builds
+# no PDF, so run this by hand after changing docs or API docstrings.
+latexpdf-check:
+	@$(MAKE) latexpdf SPHINXOPTS="-W --keep-going"
+	@log="$(BUILDDIR)/latex/nlsq.log"; test -f "$$log" && \
+	! grep -aE '^(Over|Under)full|(LaTeX|Package|Class|pdfTeX) .*[Ww]arning|^Missing character' "$$log"

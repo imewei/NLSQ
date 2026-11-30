@@ -28,7 +28,10 @@ Usage
 
 
 class Recommendations(dict[str, str]):
-    """Mapping of issue codes to recommendation text."""
+    """Mapping of issue codes to recommendation text.
+
+    :meta hide-value:
+    """
 
 
 # Mapping of issue codes to recommendation text

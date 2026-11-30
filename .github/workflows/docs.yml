@@ -51,7 +51,7 @@ jobs:
         run: |
           cd docs
           uv run make clean
-          uv run make html
+          uv run make html SPHINXOPTS="-W --keep-going"
 
       - name: Run link checker
         continue-on-error: true
