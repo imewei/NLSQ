@@ -3,8 +3,10 @@
 ## Unreleased
 - PDF build: no warnings or overfull/underfull boxes in the final LaTeX log. Code examples and tables that ran off
   the page now break across pages. Layout: ragged-right text, one-column index, smaller code and table type, and
-  rule-only Examples/Notes boxes. HTML and PDF wrap signatures longer than 80 characters; `RECOMMENDATIONS` no longer
-  prints its value.
+  rule-only Examples/Notes boxes. HTML and PDF wrap signatures longer than 80 characters; `RECOMMENDATIONS` lists each
+  issue code with its advice instead of printing the dict.
+- `make latexpdf-check` fails on a Sphinx warning or an unclean final LaTeX log; the CI HTML build now fails on
+  warnings.
 - `HybridStreamingConfig` docstring: the deprecation `FutureWarning` comes from the constructor, not from later
   attribute assignment.
 - `HybridStreamingConfig` docstring: `warmup_learning_rate` is ordered against the deprecated warmup rates only when
