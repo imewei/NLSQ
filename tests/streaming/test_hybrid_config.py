@@ -71,8 +71,6 @@ class TestHybridStreamingConfigDefaults:
 
         # Layer 2: Adaptive Step Size
         assert config.enable_adaptive_warmup_lr is True
-        assert config.warmup_lr_refinement == 1e-6
-        assert config.warmup_lr_careful == 1e-5
 
         # Layer 3: Cost-Increase Guard
         assert config.enable_cost_guard is True
@@ -613,26 +611,10 @@ class TestValidation:
                 cost_increase_tolerance=-0.1,
             )
 
-    def test_lr_progression_invalid_order(self):
-        """Test that lr_refinement > lr_careful raises ValueError."""
-        with pytest.raises(ValueError):
-            HybridStreamingConfig(
-                enable_adaptive_warmup_lr=True,
-                warmup_lr_refinement=1e-4,  # Greater than careful
-                warmup_lr_careful=1e-5,
-            )
-
-    def test_small_warmup_rate_ignores_unset_deprecated_rates(self):
-        """A caller who sets no deprecated rate is not ordered against them."""
+    def test_small_warmup_rate_is_accepted(self):
+        """warmup_learning_rate has no ordering constraint."""
         config = HybridStreamingConfig(warmup_learning_rate=1e-7)
         assert config.warmup_learning_rate == 1e-7
-
-    @pytest.mark.parametrize("name", ["warmup_lr_refinement", "warmup_lr_careful"])
-    def test_small_warmup_rate_is_ordered_against_a_set_deprecated_rate(
-        self, name: str
-    ):
-        with pytest.raises(ValueError, match="warmup_learning_rate"):
-            HybridStreamingConfig(warmup_learning_rate=1e-7, **{name: 5e-6})
 
 
 class TestEdgeCases:

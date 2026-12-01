@@ -638,10 +638,6 @@ def validate_gradient_clip(clip_value: float | None) -> None:
 def validate_defense_layer_config(
     enable_warm_start: bool,
     warm_start_threshold: float,
-    enable_adaptive_lr: bool,
-    lr_refinement: float,
-    lr_careful: float,
-    lr_default: float,
     enable_cost_guard: bool,
     cost_tolerance: float,
     enable_step_clipping: bool,
@@ -655,14 +651,6 @@ def validate_defense_layer_config(
         Enable Layer 1.
     warm_start_threshold : float
         Warm start threshold.
-    enable_adaptive_lr : bool
-        Enable Layer 2.
-    lr_refinement : float
-        Refinement learning rate.
-    lr_careful : float
-        Careful learning rate.
-    lr_default : float
-        Default learning rate.
     enable_cost_guard : bool
         Enable Layer 3.
     cost_tolerance : float
@@ -686,23 +674,6 @@ def validate_defense_layer_config(
             "warm_start_threshold",
             inclusive_min=False,
             inclusive_max=False,
-        )
-
-    # Layer 2: Adaptive step size
-    if enable_adaptive_lr:
-        validate_positive(lr_refinement, "warmup_lr_refinement")
-        validate_positive(lr_careful, "warmup_lr_careful")
-        validate_less_than_or_equal(
-            lr_refinement,
-            lr_careful,
-            "warmup_lr_refinement",
-            "warmup_lr_careful",
-        )
-        validate_less_than_or_equal(
-            lr_careful,
-            lr_default,
-            "warmup_lr_careful",
-            "warmup_learning_rate",
         )
 
     # Layer 3: Cost-increase guard
