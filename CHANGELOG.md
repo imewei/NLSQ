@@ -14,7 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   warn that the keyword is ignored. Delete the argument to keep the same fits; the step sizes that are read are
   `lbfgs_refinement_step_size` and `lbfgs_careful_step_size`. The check ordering them against
   `warmup_learning_rate` is gone, and `streaming.validators.validate_defense_layer_config` no longer takes
-  `enable_adaptive_lr`, `lr_refinement`, `lr_careful` or `lr_default`. No release warned about this first.
+  `enable_adaptive_lr`, `lr_refinement`, `lr_careful` or `lr_default`. A `HybridStreamingConfig` pickled with v0.8.1
+  no longer loads (`AttributeError`); build it again. No release warned about this first.
 - **BREAKING: `ProfileMetrics.speedup_vs_scipy()` and the `estimated_speedup_vs_scipy` key of `to_dict()`**: a
   heuristic (up to 270 on GPU), not a measurement. Time both libraries on the same device instead. No release warned
   about this first.
