@@ -1,6 +1,6 @@
 """Routing table for the two large-dataset engines.
 
-Pins, for each of the 13 places that construct ``AdaptiveHybridStreamingOptimizer``
+Pins, for each place that constructs ``AdaptiveHybridStreamingOptimizer``
 (the "hybrid" engine) or ``LargeDatasetFitter`` (the "chunked" engine), what a
 given (entry point, kwargs) builds: which class, the whole constructor argument
 set, the config values (forwarded or dropped tolerances), how the engine's fit
@@ -23,9 +23,6 @@ swapped for a copy (or the reverse) or mutated in place (configs are
 deep-copied when recorded and the caller's config is compared before/after);
 list/tuple/ndarray conversions (``same`` is strict about container types); and
 dropped result metadata or identity of results the production code returns as-is.
-
-``LargeDatasetFitter._fit_with_streaming`` has no caller anywhere; it is driven
-directly and ``test_fitter_fit_never_builds_hybrid`` pins that it stays unwired.
 """
 
 from __future__ import annotations
@@ -423,8 +420,6 @@ class Row:
     drive: Callable[[SimpleNamespace], Any]
     check: Callable[[Recorder, Any, SimpleNamespace], None]
     stubs: dict[str, Callable[[], Any]] = field(default_factory=dict)
-    # Constructions the drive function itself performs before the routed one.
-    prebuilt: tuple[str, ...] = ()
     marks: tuple[Any, ...] = ()
 
 
@@ -749,65 +744,6 @@ def _check_fit_large_dataset_progress(rec: Recorder, result: Any, ctx: Any) -> N
         extra={},
     )
     assert result is rec.last_result
-
-
-def _drive_fitter_streaming(ctx: SimpleNamespace) -> Any:
-    # Built by hand: LargeDatasetFitter.fit never reaches _fit_with_streaming.
-    fitter = _REAL[FITTER](
-        config=LDMemoryConfig(
-            memory_limit_gb=1.0, streaming_batch_size=123, streaming_max_epochs=7
-        )
-    )
-    return fitter._fit_with_streaming(
-        MODEL,
-        X,
-        Y,
-        [2.0, 1.0],
-        FINITE_BOUNDS,
-        "trf",
-        "auto",
-        False,
-        sigma=SIG,  # accepted via **kwargs and silently unused
-        absolute_sigma=True,
-        callback=_CALLBACK,
-    )
-
-
-def _check_fitter_streaming(rec: Recorder, result: Any, ctx: Any) -> None:
-    expect_hybrid_ctor(
-        rec,
-        HybridStreamingConfig(chunk_size=123, gauss_newton_max_iterations=7),
-        "_fit_with_streaming config",
-    )
-    # sigma/absolute_sigma/callback are not forwarded; bounds are passed through
-    # unprepared; verbose is 1.
-    expect_hybrid_fit(
-        rec.only_fit(HYBRID),
-        p0=np.array(P0),
-        bounds=FINITE_BOUNDS,
-        sigma=None,
-        verbose=1,
-    )
-    assert rec.only_fit(HYBRID).named["bounds"] is FINITE_BOUNDS
-    engine = rec.last_result
-    assert isinstance(result, OptimizeResult)
-    assert result.x is engine["x"]
-    assert result.popt is engine["x"]
-    assert result.pcov is engine["pcov"]
-    assert result.fun is engine["fun"]
-    assert result.message == "hybrid-stub"
-    assert result.success is True and result.nfev == N
-
-
-def _check_fitter_streaming_failure(rec: Recorder, result: Any, ctx: Any) -> None:
-    assert isinstance(result, OptimizeResult) and result.success is False
-    assert "Streaming fit failed: kaboom" in result.message
-    expect(result.x, np.array(P0), "falls back to p0")
-    expect(result.pcov, np.full((2, 2), np.inf), "pcov is all-inf, not identity")
-
-
-def _raise_kaboom() -> Any:
-    raise RuntimeError("kaboom")
 
 
 # ---- nlsq.core.minpack._fit_with_config -----------------------------------
@@ -1551,24 +1487,6 @@ ROWS: list[Row] = [
         _check_fit_large_dataset_progress,
         {FITTER: fitter_ok},
     ),
-    Row(
-        "large_dataset.LargeDatasetFitter._fit_with_streaming[unwired,direct]",
-        "LargeDatasetFitter._fit_with_streaming",
-        HYBRID,
-        _drive_fitter_streaming,
-        _check_fitter_streaming,
-        {HYBRID: hybrid_ok},
-        prebuilt=(FITTER,),
-    ),
-    Row(
-        "large_dataset.LargeDatasetFitter._fit_with_streaming[engine-raises]",
-        "LargeDatasetFitter._fit_with_streaming",
-        HYBRID,
-        _drive_fitter_streaming,
-        _check_fitter_streaming_failure,
-        {HYBRID: _raise_kaboom},
-        prebuilt=(FITTER,),
-    ),
     # --- minpack._fit_with_config (via nlsq.fit workflow=) ------------------
     Row(
         "minpack._fit_with_config[HybridStreamingConfig,gtol]",
@@ -1828,7 +1746,7 @@ def test_routing_table(row: Row, rec: Recorder) -> None:
     # Exactly one construction, of exactly the expected class (none for bypass rows);
     # this is what catches a class swap or a class built twice.
     built = [c.engine for c in rec.ctors()]
-    expected = [*row.prebuilt, *([row.engine] if row.engine else [])]
+    expected = [row.engine] if row.engine else []
     assert built == expected, f"constructed {built}, expected {expected}"
     row.check(rec, result, ctx)
     # No global memory config leaked out of the entry point.
@@ -1855,7 +1773,7 @@ def test_legacy_preset_keys_rejected_publicly(rec: Recorder) -> None:
 
 def test_fitter_fit_never_builds_hybrid(rec: Recorder) -> None:
     """LargeDatasetFitter.fit (use_streaming defaults to True) never routes to
-    the hybrid optimizer, so _fit_with_streaming stays unreachable."""
+    the hybrid optimizer."""
     assert LDMemoryConfig().use_streaming is True
     fitter = _REAL[FITTER](config=LDMemoryConfig(memory_limit_gb=2.0))
     result = fitter.fit(MODEL, X, Y, p0=P0)

@@ -45,7 +45,6 @@ _jax_config = JAXConfig()
 import jax.numpy as jnp
 
 from nlsq.result import OptimizeResult, OptimizeWarning
-from nlsq.streaming.hybrid_config import HybridStreamingConfig
 from nlsq.streaming.normal_equations import as_real_p0
 from nlsq.streaming.strategy import build_large_strategy
 from nlsq.utils.logging import get_logger
@@ -359,17 +358,16 @@ class LDMemoryConfig:  # Renamed to avoid conflict with config.py
         or precision-weighted chunked route and never selects hybrid streaming from
         this flag. Pass ``strategy=Hybrid()`` to ``curve_fit_large`` for streaming.
     streaming_batch_size : int
-        Reserved with ``use_streaming``: chunk size for adaptive hybrid streaming
-        (default: 50000)
+        Not used by ``LargeDatasetFitter``; the CMA-ES route of ``nlsq.fit`` reads
+        it as its data chunk size (default: 50000)
     streaming_max_epochs : int
-        Reserved with ``use_streaming``: maximum Gauss-Newton iterations for adaptive
-        hybrid streaming (default: 10)
+        Reserved: validated, but nothing reads it (default: 10)
     min_success_rate : float
         Minimum success rate for chunked fitting (default: 0.5)
         If success rate falls below this threshold, fitting is considered failed
     save_diagnostics : bool
         Whether to compute and save detailed diagnostic statistics (default: False)
-        When False, skips statistical computations for successful chunks (5-10% faster)
+        When False, skips statistical computations for successful chunks
     gc_chunk_interval : int
         Chunks between memory checks (default: 10, FR-007)
         Sets how often resident memory is sampled during chunked processing;
@@ -1333,9 +1331,9 @@ class LargeDatasetFitter:
     that still fails after its retries is left out of the combined result (see
     ``min_success_rate``).
 
-    The ``use_streaming``, ``streaming_batch_size`` and ``streaming_max_epochs``
-    fields of ``LDMemoryConfig`` are reserved; this class never selects a streaming
-    optimizer. For a full-batch fit of very large data, use ``curve_fit_large``,
+    This class does not use the ``use_streaming``, ``streaming_batch_size`` or
+    ``streaming_max_epochs`` fields of ``LDMemoryConfig`` and never selects a
+    streaming optimizer. For a full-batch fit of very large data, use ``curve_fit_large``,
     which by default runs exact streaming Levenberg-Marquardt at or above
     ``size_threshold`` (1-D ``xdata`` and a pointwise model).
     """
@@ -2292,90 +2290,6 @@ class LargeDatasetFitter:
             # legitimate unit-variance/zero-correlation result and could be
             # used downstream by a caller that doesn't check `.success`.
             result["popt"] = result.x
-            result["pcov"] = np.full((len(result.x), len(result.x)), np.inf)
-            return result
-
-    def _fit_with_streaming(
-        self,
-        f: Callable,
-        xdata: np.ndarray,
-        ydata: np.ndarray,
-        p0: np.ndarray | list | None,
-        bounds: tuple,
-        method: str,
-        solver: str,
-        show_progress: bool,
-        **kwargs,
-    ) -> OptimizeResult:
-        """Fit very large dataset using adaptive hybrid streaming optimization."""
-        self.logger.info(
-            "Using adaptive hybrid streaming optimization for unlimited data "
-            f"({len(xdata):,} points). "
-            f"Chunk size: {self.config.streaming_batch_size:,}, "
-            f"Max iterations: {self.config.streaming_max_epochs}",
-        )
-
-        # Create adaptive hybrid streaming config
-        streaming_config = HybridStreamingConfig(
-            chunk_size=self.config.streaming_batch_size,
-            gauss_newton_max_iterations=self.config.streaming_max_epochs,
-        )
-
-        # Build the hybrid engine (AdaptiveHybridStreamingOptimizer)
-        strategy = build_large_strategy("hybrid", streaming_config)
-
-        # Convert p0 to array if needed
-        if p0 is None:
-            p0 = np.ones(2)  # Default 2-parameter model
-        elif isinstance(p0, list):
-            p0 = np.array(p0)
-
-        # Fit using streaming optimization
-        try:
-            result_dict = strategy.fit(
-                f,
-                xdata,
-                ydata,
-                p0,
-                bounds=bounds,
-                verbose=2 if show_progress else 1,
-            )
-
-            # Convert to OptimizeResult format
-            result = OptimizeResult(
-                x=result_dict["x"],
-                success=result_dict["success"],
-                message=result_dict["message"],
-                nfev=len(xdata),
-                fun=result_dict.get("fun"),
-            )
-            result["popt"] = result.x
-            # Not-estimated convention (used correctly elsewhere in this
-            # file): all-inf, not identity -- an identity here would look
-            # like a spuriously precise finite covariance to any caller
-            # that inspects .pcov without checking .success/whether
-            # result_dict actually carried one.
-            result["pcov"] = result_dict.get(
-                "pcov", np.full((len(result.x), len(result.x)), np.inf)
-            )
-
-            self.logger.info(
-                "Streaming fit completed. "
-                f"Final loss: {result_dict.get('streaming_diagnostics', {}).get('gauss_newton_diagnostics', {}).get('final_cost', 'N/A')}",
-            )
-
-            return result
-
-        except Exception as e:
-            self.logger.error(f"Streaming fit failed: {e}")
-            result = OptimizeResult(
-                x=p0 if p0 is not None else _unfitted_params(f, None),
-                success=False,
-                message=f"Streaming fit failed: {e}",
-            )
-            result["popt"] = result.x
-            # Not-estimated convention: all-inf, not identity (see comment
-            # on the success-path fallback above).
             result["pcov"] = np.full((len(result.x), len(result.x)), np.inf)
             return result
 
@@ -3377,8 +3291,8 @@ class LargeDatasetFitter:
             )
             # Add empty popt and pcov for consistency
             result["popt"] = fallback
-            # Not-estimated convention: all-inf, not identity (see comment
-            # on the streaming-fit failure fallback above).
+            # Not-estimated convention: all-inf, not identity, which would look
+            # like a spuriously precise covariance.
             result["pcov"] = np.full((len(result["popt"]), len(result["popt"])), np.inf)
             # Keep the per-chunk records: they say which chunks failed and why.
             result["chunk_results"] = chunk_results
@@ -3796,8 +3710,8 @@ class LargeDatasetFitter:
             )
             # Add empty popt and pcov for consistency
             result["popt"] = fallback
-            # Not-estimated convention: all-inf, not identity (see comment
-            # on the streaming-fit failure fallback above).
+            # Not-estimated convention: all-inf, not identity, which would look
+            # like a spuriously precise covariance.
             result["pcov"] = np.full((len(result["popt"]), len(result["popt"])), np.inf)
             return result
 
