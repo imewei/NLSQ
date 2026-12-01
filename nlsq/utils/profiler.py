@@ -50,22 +50,6 @@ class ProfileMetrics:
     # Additional metadata
     metadata: dict = field(default_factory=dict)
 
-    def speedup_vs_scipy(self) -> float:
-        """Return a rough heuristic estimate of speedup vs SciPy (not a measurement).
-
-        Derived only from ``backend`` and ``n_data_points``; no SciPy run is timed.
-
-        Returns
-        -------
-        float
-            ``min(270, 100 * n_data_points / 100000)`` when ``backend`` is
-            ``"gpu"``, otherwise ``1.0``.
-        """
-        if self.backend == "gpu":
-            # Heuristic only, not a measurement; see the docstring
-            return min(270, 100 * (self.n_data_points / 100000))
-        return 1.0
-
     def iterations_per_second(self) -> float:
         """Calculate iterations per second.
 
@@ -98,9 +82,8 @@ class ProfileMetrics:
         Returns
         -------
         dict
-            All metric fields, plus ``iterations_per_second``,
-            ``function_evals_per_second`` and the heuristic
-            ``estimated_speedup_vs_scipy``; ``metadata`` is a copy.
+            All metric fields, plus ``iterations_per_second`` and
+            ``function_evals_per_second``; ``metadata`` is a copy.
         """
         return {
             "total_time": self.total_time,
@@ -122,8 +105,6 @@ class ProfileMetrics:
             "backend": self.backend,
             "iterations_per_second": self.iterations_per_second(),
             "function_evals_per_second": self.function_evals_per_second(),
-            # Heuristic, not measured: labelled so exports are not read as timings
-            "estimated_speedup_vs_scipy": self.speedup_vs_scipy(),
             # separate namespace: user metadata must not overwrite measured fields
             "metadata": dict(self.metadata),
         }

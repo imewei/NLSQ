@@ -42,19 +42,12 @@ class TestProfileMetrics:
 
         assert metrics.function_evals_per_second() == 10.0
 
-    def test_speedup_vs_scipy_cpu(self):
-        """Test speedup calculation for CPU."""
-        metrics = ProfileMetrics(backend="cpu", n_data_points=1000)
+    def test_no_speedup_estimate(self):
+        """No speedup is reported: the profiler never times SciPy."""
+        metrics = ProfileMetrics(backend="gpu", n_data_points=100_000)
 
-        assert metrics.speedup_vs_scipy() == 1.0
-
-    def test_speedup_vs_scipy_gpu(self):
-        """Test speedup calculation for GPU."""
-        metrics = ProfileMetrics(backend="gpu", n_data_points=100000)
-
-        speedup = metrics.speedup_vs_scipy()
-        assert speedup > 1.0
-        assert speedup <= 270
+        assert not hasattr(metrics, "speedup_vs_scipy")
+        assert "estimated_speedup_vs_scipy" not in metrics.to_dict()
 
     def test_to_dict(self):
         """Test conversion to dictionary."""
