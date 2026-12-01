@@ -3,6 +3,7 @@ Unit tests for optimization routines from minpack.py.
 """
 
 from multiprocessing.pool import ThreadPool
+from unittest import mock
 
 import jax.numpy as jnp
 import numpy as np
@@ -883,4 +884,33 @@ class TestCurveFitEnhancements:
         with pytest.raises(ValueError, match="Invalid solver"):
             self.cf_default.curve_fit(
                 self.exponential_func, x, y, solver="invalid_solver"
+            )
+
+    def test_minibatch_solver_warns_that_batching_is_not_implemented(self):
+        """No batching exists, so the log says so and names the solver used."""
+        x, y = self.generate_test_data()
+
+        with mock.patch.object(self.cf_default.logger, "warning") as warning:
+            self.cf_default.curve_fit(
+                self.exponential_func, x, y, solver="minibatch", batch_size=10
+            )
+
+        calls = [c for c in warning.call_args_list if "Minibatch" in c.args[0]]
+        assert len(calls) == 1
+        assert "not implemented" in calls[0].args[0]
+        assert "conjugate-gradient" in calls[0].args[0]
+        assert calls[0].kwargs["requested_batch_size"] == 10
+
+    @pytest.mark.parametrize("batch_size", [0, -1])
+    def test_minibatch_solver_rejects_nonpositive_batch_size(self, batch_size):
+        """The documented ValueError for a batch size that cannot be used."""
+        x, y = self.generate_test_data()
+
+        with pytest.raises(ValueError, match="batch_size must be positive"):
+            self.cf_default.curve_fit(
+                self.exponential_func,
+                x,
+                y,
+                solver="minibatch",
+                batch_size=batch_size,
             )
