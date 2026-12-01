@@ -28,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Make cleanup**: `make clean`, `make build` and `make publish` no longer delete git branches. Their searches entered
+  `.git`, so a branch such as `build/x` was removed along with its reflog. Log cleanup now also skips `.claude/`,
+  `.specify/` and `agent-os/`.
 - **Mini-batch log**: `solver='minibatch'` now warns that mini-batch processing is not implemented and names the
   conjugate-gradient solver instead of "LSMR"; the log line that reported an unused batch count is gone.
 - **Speed claims**: unsourced speedup and memory-reduction figures are gone from docstrings, example scripts and
