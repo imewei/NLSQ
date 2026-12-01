@@ -733,7 +733,9 @@ benchmark-large:
 # ===================
 # Cleanup targets
 # ===================
-CLEAN_PROTECTED_PATHS := -not -path "./.venv/*" \
+# .git: branch names such as build/x are directories there
+CLEAN_PROTECTED_PATHS := -not -path "*/.git/*" \
+    -not -path "./.venv/*" \
     -not -path "./venv/*" \
     -not -path "./.claude/*" \
     -not -path "./.specify/*" \
@@ -787,8 +789,7 @@ clean-test:
 		-prune -exec rm -rf {} +
 	rm -rf coverage.xml coverage.json
 	find . -type f \( -name "nlsq_debug_*.log" -o -name "build*.log" -o -name "optimization.log" \) \
-		-not -path "./.venv/*" \
-		-not -path "./venv/*" \
+		$(CLEAN_PROTECTED_PATHS) \
 		-delete
 
 clean: clean-build clean-pyc clean-test
