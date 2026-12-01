@@ -301,6 +301,16 @@ Deprecation Timeline
 | ``result['x']`` syntax    | v0.5.0      | v0.6.0 (removed) | ``result.x``      |
 +---------------------------+-------------+------------------+-------------------+
 
+Also removed after v0.8.1, with no release that warned first:
+
+- ``HybridStreamingConfig.warmup_lr_refinement`` and ``warmup_lr_careful``: the
+  optimizer never read them, so deleting the argument keeps the same fits. The
+  step sizes it reads are ``lbfgs_refinement_step_size`` and
+  ``lbfgs_careful_step_size``.
+- ``ProfileMetrics.speedup_vs_scipy()`` and the ``estimated_speedup_vs_scipy``
+  key of ``to_dict()``: a heuristic, not a measurement. Time both libraries on
+  the same device instead.
+
 ----
 
 Finding Deprecated Usage

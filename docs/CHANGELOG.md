@@ -1,6 +1,8 @@
 # Documentation Changelog
 
 ## Unreleased
+- Removed APIs: `ProfileMetrics.speedup_vs_scipy()` and `HybridStreamingConfig.warmup_lr_refinement` /
+  `warmup_lr_careful` leave the API pages; `howto/migration` lists their replacements.
 - Unsourced speedup and memory-reduction figures removed from docstrings, the example scripts and notebooks,
   `examples/README.md` and `developer/performance_tuning_guide`; dated records (ADRs, the optimization case study)
   are unchanged.
@@ -18,19 +20,14 @@
   issue code with its advice instead of printing the dict.
 - `make latexpdf-check` fails on a Sphinx warning or an unclean final LaTeX log; the CI HTML build now fails on
   warnings.
-- `HybridStreamingConfig` docstring: the deprecation `FutureWarning` comes from the constructor, not from later
-  attribute assignment.
-- `HybridStreamingConfig` docstring: `warmup_learning_rate` is ordered against the deprecated warmup rates only when
-  one of them is set.
 - Stability pages and docstrings: `stability="auto"` now warns about each issue, as `"check"` does.
   `howto/configure_yaml` no longer names the removed GUI Streaming and Defense Layers tabs.
-- Docstrings and `explanation/numerical_stability` say that a non-default `max_jacobian_elements_for_svd` warns and
-  that `warmup_lr_refinement`/`warmup_lr_careful` are deprecated.
+- Docstrings and `explanation/numerical_stability` say that a non-default `max_jacobian_elements_for_svd` warns.
 - `stability="auto"` is no longer described as fixing or rescaling anything (API pages, README, two tutorials, the
   `CurveFit` page and docstrings). `howto/configure_yaml` replaces the `hybrid_streaming` defense-layer and
   telemetry YAML example, which nothing applies, with the Python configuration route.
-- Docstrings now say that `max_jacobian_elements_for_svd` has no effect in `curve_fit` and `curve_fit_large`, which
-  hybrid streaming routes ignore or reject `timeit`, and that `warmup_lr_refinement`/`warmup_lr_careful` are not read;
+- Docstrings now say that `max_jacobian_elements_for_svd` has no effect in `curve_fit` and `curve_fit_large`, and which
+  hybrid streaming routes ignore or reject `timeit`;
   `howto/configure_yaml` drops the Layer 2 rate keys that nothing reads; the defense-layer and hybrid streaming API
   examples set the `lbfgs_*_step_size` fields instead.
 - Accuracy pass against `main@b99ec466`: corrected pages that contradicted the code on large-data routing and APIs,
