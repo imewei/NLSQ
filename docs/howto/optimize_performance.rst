@@ -376,7 +376,7 @@ Solver Performance Comparison
 
    import time
 
-   solvers = ["svd", "cg", "lsqr", "auto"]
+   solvers = ["svd", "cg", "auto"]
    results = {}
 
    for solver in solvers:
@@ -389,14 +389,10 @@ Solver Performance Comparison
    for solver, data in results.items():
        print(f"{solver:8s}: {data['time']:.4f}s")
 
-**Typical results (10K points, 3 params):**
-
-::
-
-   svd     : 0.0234s  (best for small problems)
-   cg      : 0.0456s  (better for large problems)
-   lsqr    : 0.0389s  (good middle ground)
-   auto    : 0.0234s  (selects svd)
+``'lsqr'`` and ``'minibatch'`` run the same conjugate-gradient solver as
+``'cg'``. ``'auto'`` selects ``'svd'`` when ``n_points * n_params`` is below
+10,000 and ``'cg'`` otherwise, so at 10,000 points and 3 parameters it selects
+``'cg'``. Timings depend on your hardware.
 
 Dataset Size-Based Recommendations
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

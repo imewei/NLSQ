@@ -1157,17 +1157,16 @@ def _normalize_inputs(
 class LargeDatasetFitter:
     """Large dataset curve fitting with automatic memory management and chunking.
 
-    This class handles datasets with millions to billions of points that exceed available
-    memory through automatic chunking, progressive parameter refinement, and streaming
-    optimization. It maintains fitting accuracy while preventing memory overflow through
-    dynamic memory monitoring and chunk size optimization.
+    This class handles datasets too large to fit in one pass. It splits them into chunks
+    sized from the available memory, fits each chunk and combines the chunk estimates.
+    The combined result is exact only in the linear case (see Performance
+    Characteristics).
 
     Core Capabilities
     -----------------
     - Automatic memory estimation based on data size and parameter count
     - Dynamic chunk size calculation considering available system memory
-    - Sequential parameter refinement across data chunks with convergence tracking
-    - Streaming optimization for unlimited datasets (no accuracy loss)
+    - Each chunk fit starts from the running combined estimate
     - Real-time progress monitoring with ETA for long-running fits
     - Full integration with NLSQ optimization algorithms and GPU acceleration
     - Multi-start optimization for global search (uses full data)
@@ -1177,13 +1176,11 @@ class LargeDatasetFitter:
     1. Estimates total memory requirements from dataset size and parameter count
     2. Calculates optimal chunk sizes considering available memory and safety margins
     3. Monitors actual memory usage during processing to prevent overflow
-    4. Uses streaming optimization for extremely large datasets (processes all data)
 
     Processing Strategies
     ---------------------
     - **Single Pass**: For datasets fitting within memory limits
     - **Sequential Chunking**: Processes data in optimal-sized chunks with parameter propagation
-    - **Streaming Optimization**: Mini-batch gradient descent for unlimited datasets (no subsampling)
 
     Multi-Start Optimization
     ------------------------
@@ -1198,7 +1195,6 @@ class LargeDatasetFitter:
       the default linear loss and no bounds (a robust loss, a nonlinear model or a bound
       makes it an approximation)
     - Bounds memory use by processing the data in chunks sized from the available memory
-    - Scales to datasets of unlimited size using streaming (processes all data)
     - Provides linear time complexity with respect to chunk count
 
     Thread Safety
@@ -1308,8 +1304,6 @@ class LargeDatasetFitter:
     ...     memory_limit_gb=8.0,
     ...     min_chunk_size=10000,
     ...     max_chunk_size=1000000,
-    ...     use_streaming=True,
-    ...     streaming_batch_size=50000
     ... )
     >>> fitter = LargeDatasetFitter(config=config)
     >>>
@@ -1334,14 +1328,16 @@ class LargeDatasetFitter:
 
     Notes
     -----
-    The sequential chunking algorithm maintains parameter accuracy by using each
-    chunk's result as the initial guess for the next chunk. This approach typically
-    maintains fitting accuracy within 0.1% of single-pass results for well-conditioned
-    problems while enabling processing of arbitrarily large datasets.
+    There is no subsampling (removed in v0.2.0) and no early stopping on
+    convergence: all chunks are processed unless a callback stops the fit. A chunk
+    that still fails after its retries is left out of the combined result (see
+    ``min_success_rate``).
 
-    For extremely large datasets, streaming optimization processes all data using
-    mini-batch gradient descent with no subsampling, ensuring zero accuracy loss
-    compared to subsampling approaches (removed in v0.2.0).
+    The ``use_streaming``, ``streaming_batch_size`` and ``streaming_max_epochs``
+    fields of ``LDMemoryConfig`` are reserved; this class never selects a streaming
+    optimizer. For a full-batch fit of very large data, use ``curve_fit_large``,
+    which by default runs exact streaming Levenberg-Marquardt at or above
+    ``size_threshold`` (1-D ``xdata`` and a pointwise model).
     """
 
     def __init__(
@@ -2172,7 +2168,7 @@ class LargeDatasetFitter:
             result["multistart_diagnostics"] = multistart_diagnostics
             return self._annotate_equivalence(result, stats.n_chunks)
 
-        # Handle chunked processing (will use streaming if enabled for very large datasets)
+        # Handle chunked processing
         # Non-blocking: a callback or model calling back in would deadlock a wait.
         if not self._chunked_fit_lock.acquire(blocking=False):
             raise RuntimeError(

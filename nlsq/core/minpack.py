@@ -5466,15 +5466,15 @@ class CurveFit:
             If None, auto-selects 'trf'.
         solver : {'auto', 'svd', 'cg', 'lsqr', 'minibatch'}, optional
             Solver method for handling large datasets and different problem types:
+
             - 'auto' (default): Automatically selects the best solver based on problem size
             - 'svd': Uses SVD decomposition (good for small to medium datasets)
             - 'cg': Uses conjugate gradient method (memory efficient for large problems)
-            - 'lsqr': Uses LSQR iterative solver (good for sparse problems)
-            - 'minibatch': Processes data in batches (for very large datasets)
+            - 'lsqr': Same solver as 'cg'; LSQR is not implemented
+            - 'minibatch': Same solver as 'cg' (no batching is done); logs a warning
         batch_size : int, optional
-            Batch size for minibatch solver. Only used when solver='minibatch'.
-            If None and minibatch solver is selected, a reasonable default based
-            on data size will be chosen.
+            Used only when solver='minibatch', where it is logged and does not
+            change the fit. Zero or a negative value raises ``ValueError``.
         jac : callable or None, optional
             Function with signature ``jac(x, ...)`` which computes the Jacobian
             matrix of the model function with respect to parameters as a dense
