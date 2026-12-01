@@ -25,6 +25,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Examples**: notebooks that still expected `curve_fit` to raise on `max_nfev`, used the reserved
+  `LDMemoryConfig.use_streaming`, or named a `global` extra or `NLSQ_WORKFLOW_GOAL` now match the library; a few
+  scripts and notebooks no longer describe streaming as mini-batch gradient descent or chunking as a moving average.
+  Earlier script fixes now reach the notebooks: the HPC notebook no longer deletes checkpoint directories or
+  `nlsq_fit.pbs` in the working directory; the damping ratio, cooperativity, titration and growth-curve analyses are
+  corrected; demo logs and plots go under `figures/`; and the quickstart no longer claims that sharing a `CurveFit`
+  object recompiles on every fit. Tutorials no longer promise "100-300x" or "10-300x" speedups. The
+  `09_gallery_advanced` titration script and notebook no longer crash in quick mode with fewer than 20 samples,
+  and the quickstart script no longer advises one `CurveFit` object per workload.
+
 - **Small `warmup_learning_rate` rejected**: `HybridStreamingConfig(warmup_learning_rate=...)` below 1e-5 raised
   `ValueError` because it was ordered against `warmup_lr_careful`'s default. The order is now checked only when you
   set `warmup_lr_refinement` or `warmup_lr_careful` to a non-default value.

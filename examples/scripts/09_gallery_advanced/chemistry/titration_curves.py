@@ -366,7 +366,7 @@ if QUICK:
     # Minimal placeholder data for visualization
     V_di = np.linspace(0.1, 70, 20)
     pH_di_measured = np.linspace(4, 12, 20)
-    sigma_pH_di = np.full(20, 0.08)
+    sigma_pH_di = np.full_like(pH_di_measured, 0.08)
     pH_di_fitted = pH_di_measured
 else:
     print("\n" + "-" * 70)

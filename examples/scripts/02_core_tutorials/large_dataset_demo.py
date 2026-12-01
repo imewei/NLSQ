@@ -24,13 +24,13 @@ Plots are saved to the figures/ directory instead of displayed inline.
 #
 # ---
 #
-# This notebook demonstrates the capabilities of NLSQ for handling very large datasets with automatic memory management, chunking, and streaming optimization for unlimited datasets.
+# This notebook demonstrates the capabilities of NLSQ for handling very large datasets with automatic memory management, chunking, and exact full-data streaming.
 #
 # ## Key Features:
 # - Memory estimation for datasets from 100K to 100M+ points
 # - Automatic memory management and dataset size detection
 # - Chunked processing for datasets that don't fit in memory
-# - Streaming optimization for unlimited dataset sizes
+# - Exact full-data streaming for very large datasets
 # - Advanced configuration and algorithm selection
 #
 # ======================================================================
@@ -714,7 +714,7 @@ compare_approaches()
 # NLSQ provides comprehensive support for large dataset fitting with recent improvements:
 #
 # 1. **Automatic Memory Management**: NLSQ automatically detects available memory and chooses the best strategy
-# 2. **Improved Chunking Algorithm**: Advanced exponential moving average approach achieves <1% error for well-conditioned problems
+# 2. **Chunked fitting**: `LargeDatasetFitter` combines per-chunk fits by precision weighting (exact only for linear models)
 # 3. **JAX Tracing Compatibility**: Supports functions with up to 15+ parameters without TracerArrayConversionError
 # 4. **curve_fit_large Function**: Automatic dataset size detection and intelligent processing strategy selection
 # 5. **Exact streaming**: `curve_fit_large` at or above `size_threshold` processes 100% of the data per pass and matches the full-batch fit
@@ -733,7 +733,6 @@ compare_approaches()
 # ### Recent Improvements (v810dc5c):
 #
 # - **Fixed JAX tracing issues** for functions with many parameters
-# - **Enhanced chunking algorithm** with adaptive learning rates and convergence monitoring
 # - **Ensured return type consistency** across all code paths
 # - **Added comprehensive test coverage** for large dataset functionality
 # ======================================================================

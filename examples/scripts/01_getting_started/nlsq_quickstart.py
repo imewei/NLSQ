@@ -461,7 +461,7 @@ plt.close()
 
 
 # ======================================================================
-# With separate objects, tracing again happens only for the first fit of each object. Separate instances help mainly when the same function is fit with different array shapes (each shape compiles once per object), so give each distinct workload its own CurveFit.
+# A new `CurveFit` object reuses kernels that are already compiled, so the second loop does not pay the compilation cost again. Separate objects are not needed to avoid recompilation.
 # ======================================================================
 
 

@@ -208,7 +208,7 @@ def main():
     print("  Available strategies (memory-based selection):")
     print("    - standard:  Full in-memory computation")
     print("    - chunked:   Memory-managed chunk processing")
-    print("    - streaming: Mini-batch gradient descent")
+    print("    - streaming: L-BFGS warmup + chunked Gauss-Newton")
 
     print("\n  Streaming configurations:")
     print("    HybridStreamingConfig - Streaming optimizer configuration")
