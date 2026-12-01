@@ -592,14 +592,18 @@ ax8.plot(V_di, dpH_dV_di, "b-", linewidth=2)
 
 # Search +/-5 mL around each fitted equivalence point: the initial pH rise of a weak acid
 # is also steep, so a global argmax would pick the start of the curve
-mask_first = np.abs(V_di - Ve1_fit) < 5
-idx_first = np.argmax(dpH_dV_di[mask_first])
-Ve1_inflection = V_di[mask_first][idx_first]
 
-mask_second = np.abs(V_di - Ve2_fit) < 5
-dpH_dV_second = dpH_dV_di[mask_second]
-idx_second = np.argmax(dpH_dV_second)
-Ve2_inflection = V_di[mask_second][idx_second]
+
+def inflection_near(Ve):
+    """Steepest sample within 5 mL of ``Ve``, or ``Ve`` itself if there is none."""
+    window = np.abs(V_di - Ve) < 5
+    if not window.any():  # very coarse quick-mode grids
+        return Ve
+    return V_di[window][np.argmax(dpH_dV_di[window])]
+
+
+Ve1_inflection = inflection_near(Ve1_fit)
+Ve2_inflection = inflection_near(Ve2_fit)
 
 ax8.axvline(
     Ve1_inflection, color="g", linestyle="--", label=f"1st: {Ve1_inflection:.1f} mL"

@@ -39,7 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `nlsq_fit.pbs` in the working directory; the damping ratio, cooperativity, titration and growth-curve analyses are
   corrected; demo logs and plots go under `figures/`; and the quickstart no longer claims that sharing a `CurveFit`
   object recompiles on every fit. Tutorials no longer promise "100-300x" or "10-300x" speedups. The
-  `09_gallery_advanced` titration script and notebook no longer crash in quick mode with fewer than 20 samples,
+  `09_gallery_advanced` titration script and notebook no longer crash in quick mode with 5 to 19 samples,
   and the quickstart script no longer advises one `CurveFit` object per workload.
 
 - **`LargeDatasetFitter` docstring**: it no longer says the class streams or runs mini-batch gradient descent, claims
