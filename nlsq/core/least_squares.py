@@ -128,8 +128,8 @@ def jacobian_mode_selector(
       - Forward-mode is O(n_params) operations
       - Reverse-mode would be O(n_residuals) operations
 
-    For high-parameter problems (e.g., 1000 params, 100 residuals), jacrev can be
-    10-100x faster than jacfwd.
+    For high-parameter problems (e.g., 1000 params, 100 residuals), jacrev needs
+    fewer passes than jacfwd.
 
     Examples
     --------

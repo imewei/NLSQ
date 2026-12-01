@@ -635,7 +635,7 @@ if OPTAX_AVAILABLE:
 # 1. **Start simple**: Test with toy problems where you know the answer
 # 2. **Verify gradients**: Use `jax.grad` and compare with finite differences
 # 3. **Check convergence**: Monitor loss and gradient norms
-# 4. **Use JIT**: Compile with `@jit` for 10-100x speedups
+# 4. **Use JIT**: Compile hot functions with `@jit`
 # 5. **Numerical stability**: Check for NaN/Inf, use stable formulations
 # 6. **Validate results**: Compare with standard methods when possible
 #

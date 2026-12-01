@@ -14,7 +14,7 @@ Plots are saved to the figures/ directory instead of displayed inline.
 #
 # This notebook demonstrates NLSQ's advanced performance optimization features:
 #
-# - **SparseJacobian**: Exploit sparsity patterns for 10-100x memory reduction
+# - **SparseJacobian**: Exploit sparsity patterns to save memory
 # - **AdaptiveHybridStreamingOptimizer**: Process huge datasets with streaming
 #
 # These features are essential for:
@@ -75,7 +75,7 @@ print("✅ Advanced features imported successfully")
 #
 # Many curve fitting problems have **sparse Jacobians** where each data point only depends on a subset of parameters. The `SparseJacobianComputer` exploits this structure for:
 #
-# - **10-100x memory reduction**: Store only non-zero elements
+# - **Memory reduction**: Store only non-zero elements
 # - **Faster computation**: Skip zero elements in matrix operations
 # - **Larger problems**: Fit problems that wouldn't fit in memory otherwise
 #
@@ -215,7 +215,7 @@ def analyze_sparse_jacobian_memory_savings():
         )
 
     print("\n📊 Key Insights:")
-    print("  • Sparse representation can reduce memory by 10-100x")
+    print("  • Sparse representation saves more memory as sparsity increases")
     print("  • Benefits increase dramatically with problem size and sparsity")
     print("  • Enables fitting problems that wouldn't fit in memory otherwise")
     print("  • Overhead is minimal for problems with >90% sparsity")
@@ -644,7 +644,7 @@ if not QUICK:
 #
 # ✅ **SparseJacobian**
 # - Exploit sparsity patterns in Jacobian matrices
-# - Memory reduction: 10-100x for sparse problems
+# - Memory reduction for sparse problems
 # - Enables problems that wouldn't fit in memory
 #
 # ✅ **AdaptiveHybridStreamingOptimizer**

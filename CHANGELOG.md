@@ -22,9 +22,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the Streaming tab's "automatically enabled for large datasets (>500K points)" note went with it. Session and
   YAML fields are unchanged; values restored from an older session are still reported as unused, and Reset or a
   Guided-mode run returns them to their defaults.
+- **`LargeDatasetFitter._fit_with_streaming`**: a private method with no caller. The `LDMemoryConfig` docstring now
+  says `streaming_max_epochs` is read by nothing and `streaming_batch_size` only by the CMA-ES route of `nlsq.fit`.
 
 ### Fixed
 
+- **Mini-batch log**: `solver='minibatch'` now warns that mini-batch processing is not implemented and names the
+  conjugate-gradient solver instead of "LSMR"; the log line that reported an unused batch count is gone.
+- **Speed claims**: unsourced speedup and memory-reduction figures are gone from docstrings, example scripts and
+  notebooks, `examples/README.md` and the performance tuning guide. The interactive tutorial notebook now times GPU
+  fits up to 1,000,000 points, excluding compilation; the script warms up on the full array shape.
 - **Examples**: notebooks that still expected `curve_fit` to raise on `max_nfev`, used the reserved
   `LDMemoryConfig.use_streaming`, or named a `global` extra or `NLSQ_WORKFLOW_GOAL` now match the library; a few
   scripts and notebooks no longer describe streaming as mini-batch gradient descent or chunking as a moving average.

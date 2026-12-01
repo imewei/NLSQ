@@ -129,7 +129,7 @@ class HybridStreamingConfig:
 
     warmup_iterations : int, default=200
         Number of L-BFGS warmup iterations before checking switch criteria.
-        With L-BFGS, typical values are 20-50 (5-10x fewer than Adam).
+        With L-BFGS, typical values are 20-50.
         More iterations allow better initial convergence before switching
         to Gauss-Newton.
 
@@ -384,8 +384,8 @@ class HybridStreamingConfig:
     Based on Adaptive Hybrid Streaming Optimizer specification:
     ``agent-os/specs/2025-12-18-adaptive-hybrid-streaming-optimizer/spec.md``
 
-    L-BFGS replaces Adam for warmup, providing 5-10x faster convergence to the
-    basin of attraction through approximate Hessian information.
+    L-BFGS replaces Adam for warmup and uses approximate Hessian information to
+    move into the basin of attraction.
     """
 
     # Phase 0: Parameter normalization

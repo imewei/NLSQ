@@ -1,6 +1,11 @@
 # Documentation Changelog
 
 ## Unreleased
+- Unsourced speedup and memory-reduction figures removed from docstrings, the example scripts and notebooks,
+  `examples/README.md` and `developer/performance_tuning_guide`; dated records (ADRs, the optimization case study)
+  are unchanged.
+- `LDMemoryConfig` docstring (`reference/large_data`): `streaming_max_epochs` is unread and
+  `streaming_batch_size` is read only by the CMA-ES route of `nlsq.fit`.
 - `CurveFit.curve_fit` docstring: `solver='minibatch'` does no batching and logs a warning; `batch_size` is only
   validated and logged; `'lsqr'` runs the same solver as `'cg'`; the `solver` options render as a list.
 - `howto/optimize_performance` and `api/large_datasets_api`: no longer treat `'lsqr'` as a separate solver; the

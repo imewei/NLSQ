@@ -722,8 +722,8 @@ class AdaptiveHybridStreamingOptimizer:
         stored in self._jacobian_fn_compiled and reuses the normalized_model.
 
         The Jacobian is computed using reverse-mode AD (jacrev) vectorized
-        over data points (vmap). Pre-compilation provides 15-25% speedup
-        in Phase 2 by avoiding repeated function tracing.
+        over data points (vmap). Pre-compilation avoids repeated function
+        tracing in Phase 2.
 
         Notes
         -----
@@ -787,8 +787,8 @@ class AdaptiveHybridStreamingOptimizer:
         taking a step.
 
         The cost function is significantly faster than re-computing the full
-        Jacobian, providing 20-30% speedup in Phase 2 by avoiding redundant
-        model evaluations.
+        Jacobian, avoiding redundant model evaluations
+        in Phase 2.
 
         Notes
         -----
@@ -907,7 +907,7 @@ class AdaptiveHybridStreamingOptimizer:
         Notes
         -----
         Benchmarks show:
-        - CPU: Python loops are ~10x faster due to scan tracing overhead
+        - CPU: Python loops are faster due to scan tracing overhead
         - GPU: Scan is faster due to kernel launch overhead in Python loops
         """
         strategy = self.config.loop_strategy
@@ -939,8 +939,8 @@ class AdaptiveHybridStreamingOptimizer:
     ) -> float:
         """Compute total cost using JAX lax.scan for efficiency.
 
-        This is the scan-based version of cost computation, providing
-        10-15% speedup by eliminating Python loop overhead.
+        This is the scan-based version of cost computation, without a
+        Python loop.
 
         Parameters
         ----------
@@ -1284,8 +1284,8 @@ class AdaptiveHybridStreamingOptimizer:
     ) -> tuple[optax.GradientTransformationExtraArgs, optax.OptState]:
         """Create L-BFGS optimizer with optax for Phase 1 warmup.
 
-        L-BFGS provides 5-10x faster convergence to the basin of attraction
-        compared to first-order warmup by using approximate Hessian information.
+        L-BFGS uses approximate Hessian information to move into the basin of
+        attraction.
 
         Parameters
         ----------
@@ -1980,9 +1980,8 @@ class AdaptiveHybridStreamingOptimizer:
     ) -> dict[str, Any]:
         """Run Phase 1 L-BFGS warmup.
 
-        L-BFGS provides 5-10x faster convergence to the basin of attraction
-        compared to first-order warmup by using approximate second-order
-        (Hessian) information.
+        L-BFGS uses approximate second-order (Hessian) information to move into
+        the basin of attraction.
 
         Parameters
         ----------
@@ -2322,7 +2321,7 @@ class AdaptiveHybridStreamingOptimizer:
         Performance
         -----------
         Uses pre-compiled Jacobian function (self._jacobian_fn_compiled) when
-        available, providing 15-25% speedup by avoiding repeated JIT tracing.
+        available, avoiding repeated JIT tracing.
         Falls back to inline compilation for backwards compatibility.
         """
         # Use pre-compiled function if available (set up in _setup_jacobian_fn)
@@ -3270,7 +3269,7 @@ class AdaptiveHybridStreamingOptimizer:
                 )
 
         # Evaluate cost at new parameters using optimized pre-compiled function
-        # This provides 20-30% speedup compared to inline computation
+        # Avoids recompiling the computation inline
         new_cost = self._compute_cost_with_variance_regularization(
             new_params,
             x_data,

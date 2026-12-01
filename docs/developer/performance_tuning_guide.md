@@ -9,9 +9,9 @@
 
 NLSQ has received significant performance improvements:
 
-### Lazy Imports (43% Faster Cold Start)
+### Lazy Imports
 
-Specialty modules are now lazily imported, reducing initial import time from ~1084ms to ~620ms:
+Specialty modules are now lazily imported, reducing initial import time:
 
 ```python
 # These modules only load when first accessed:
@@ -20,7 +20,7 @@ Specialty modules are now lazily imported, reducing initial import time from ~10
 # - nlsq.profiler_visualization
 # - nlsq.gui
 
-import nlsq  # Fast (~620ms)
+import nlsq
 
 nlsq.curve_fit(...)  # Core functionality loads immediately
 
@@ -28,15 +28,13 @@ nlsq.curve_fit(...)  # Core functionality loads immediately
 nlsq.AdaptiveHybridStreamingOptimizer(...)  # Lazy load happens here
 ```
 
-### Vectorized Sparse Jacobian (37-50x Speedup)
+### Vectorized Sparse Jacobian
 
 Sparse Jacobian construction now uses vectorized NumPy operations:
 
 ```python
 # Old: O(nm) nested loop - slow for large matrices
 # New: O(nnz) COO sparse construction - much faster
-
-# 100k x 50 matrix: ~200ms → ~5ms (40x speedup)
 ```
 
 ### LRU Memory Pool

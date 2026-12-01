@@ -118,7 +118,7 @@ class SparseJacobianComputer:
 
     For many curve fitting problems, the Jacobian has a sparse structure
     where each data point only depends on a subset of parameters. This
-    class exploits that structure to reduce memory usage by 10-100x.
+    class exploits that structure to reduce memory usage.
     """
 
     def __init__(self, sparsity_threshold: float = 0.01):
