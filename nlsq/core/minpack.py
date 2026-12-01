@@ -4239,7 +4239,7 @@ class CurveFit:
         n : int
             Number of parameters
         batch_size : int, optional
-            Batch size for minibatch processing
+            Only logged for solver='minibatch'; no batching is done
 
         Returns
         -------
@@ -4259,11 +4259,10 @@ class CurveFit:
         if solver == "lsqr":
             return "lsmr"  # Direct mapping
         if solver == "minibatch":
-            # For minibatch, we'll use lsmr but need to handle batching separately
-            # This is a placeholder - full minibatch implementation would require
-            # more substantial changes to the optimization loop
+            # No batching exists: this runs the same solver as 'cg' and 'lsqr'
             self.logger.warning(
-                "Minibatch solver not fully implemented yet. Using LSMR solver.",
+                "Minibatch processing is not implemented; using the "
+                "conjugate-gradient solver (tr_solver='lsmr').",
                 requested_batch_size=batch_size,
             )
             return "lsmr"
@@ -4745,7 +4744,7 @@ class CurveFit:
         solver : str, default="auto"
             Solver type for standard curve_fit
         batch_size : int, optional
-            Batch size for minibatch solver
+            Only logged for solver='minibatch'; no batching is done
         jac : callable, optional
             Jacobian function
         data_mask : array_like, optional
@@ -5163,18 +5162,6 @@ class CurveFit:
         tr_solver = self._select_tr_solver(solver, m, n, batch_size)
         if tr_solver is not None and kwargs.get("tr_solver") is None:
             kwargs["tr_solver"] = tr_solver
-
-        # Handle minibatch processing if requested
-        if solver == "minibatch":
-            if batch_size is None:
-                batch_size = min(1000, max(100, m // 10))
-                self.logger.debug(f"Using default batch size: {batch_size}")
-
-            self.logger.info(
-                "Minibatch processing requested",
-                batch_size=batch_size,
-                n_batches=m // batch_size + (1 if m % batch_size > 0 else 0),
-            )
 
         # Convert to JAX arrays (no .block_until_ready() - one-time setup)
         st = time.perf_counter()
