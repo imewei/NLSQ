@@ -23,6 +23,8 @@ SRC_DIR := nlsq
 TEST_DIR := tests
 DOCS_DIR := docs
 VENV := .venv
+# The publish and clean-venv prompts need bash (`read -n`, `[[ ]]`)
+SHELL := bash
 
 # ===================
 # Platform detection
@@ -95,13 +97,14 @@ endif
 # ===================
 # Colors for output
 # ===================
-BOLD := \033[1m
-RESET := \033[0m
-BLUE := \033[34m
-GREEN := \033[32m
-YELLOW := \033[33m
-RED := \033[31m
-CYAN := \033[36m
+# Real escape characters: bash's `echo` does not expand a literal \033
+BOLD := $(shell printf '\033[1m')
+RESET := $(shell printf '\033[0m')
+BLUE := $(shell printf '\033[34m')
+GREEN := $(shell printf '\033[32m')
+YELLOW := $(shell printf '\033[33m')
+RED := $(shell printf '\033[31m')
+CYAN := $(shell printf '\033[36m')
 
 # Default target
 .DEFAULT_GOAL := help
@@ -695,7 +698,7 @@ publish: build validate
 	echo; \
 	if [[ $$REPLY =~ ^[Yy]$$ ]]; then \
 		echo "$(BOLD)$(BLUE)Publishing to PyPI...$(RESET)"; \
-		$(RUN_CMD) $(PYTHON) -m twine upload dist/*; \
+		$(RUN_CMD) $(PYTHON) -m twine upload dist/* && \
 		echo "$(BOLD)$(GREEN)✓ Published to PyPI!$(RESET)"; \
 	else \
 		echo "Cancelled."; \
