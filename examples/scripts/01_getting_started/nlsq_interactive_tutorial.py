@@ -767,9 +767,9 @@ if current_backend == "gpu" and not QUICK:
     x_gpu = np.linspace(0, 10, n_gpu)
     y_gpu = 5.0 * np.exp(-0.3 * x_gpu) + 1.0 + np.random.normal(0, 0.2, size=n_gpu)
 
-    # Warmup (JIT compilation)
+    # Warmup: compilation depends on the array shape, so use the full arrays
     print("Warming up JIT compiler...")
-    _ = curve_fit(exponential_decay, x_gpu[:1000], y_gpu[:1000], p0=[5, 0.3, 1])
+    _ = curve_fit(exponential_decay, x_gpu, y_gpu, p0=[5, 0.3, 1])
 
     # GPU timing
     print(f"\nFitting {n_gpu:,} points on GPU...")
