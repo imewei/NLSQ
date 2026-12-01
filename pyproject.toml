@@ -114,7 +114,7 @@ dependencies = [
     "xxhash>=3.6.0",          # 10x faster hashing for cache keys (tested on 4.1.0)
 
     # Configuration
-    "pyyaml>=6.0.3",          # YAML configuration file support (tested on 6.0.3)
+    "pyyaml>=6.0.3",          # YAML configuration file support (tested on 6.0.4)
 
     # Global optimization
     "evosax>=0.2.0",          # JAX-based CMA-ES with built-in BIPOP restart conditions (tested on 0.3.2)
@@ -126,7 +126,7 @@ dependencies = [
 [project.optional-dependencies]
 gui = [
     # Qt desktop application (nlsq-gui); not installed by default
-    "PySide6>=6.10.0",        # Qt bindings (LGPL license, tested on 6.12.0)
+    "PySide6>=6.10.0",        # Qt bindings (LGPL license, tested on 6.12.1)
     "pyqtgraph>=0.14.0",      # GPU-accelerated scientific plotting (tested on 0.14.0)
 ]
 gpu_cuda13 = [
@@ -152,7 +152,7 @@ dev = [
     "pytest-rerunfailures>=16.0",  # Retry flaky tests (tested on 16.7)
     "pytest-timeout>=2.4.0",  # Tested on 2.4.0
     "pytest-qt>=4.5.0",       # Qt widget testing (tested on 4.5.0)
-    "hypothesis>=6.148.0",    # Property-based testing (tested on 6.170.17)
+    "hypothesis>=6.148.0",    # Property-based testing (tested on 6.170.27)
     "zarr>=3.0.0",            # Zarr data-source tests in tests/streaming/test_exact_lm_sources.py
     "mpmath>=1.3.0",          # High-precision references in tests/benchmarks/test_conditioning_helpers.py
 
@@ -161,7 +161,7 @@ dev = [
     "ruff>=0.14.0",           # Tested on 0.17.6
     "mypy>=1.19.0",           # Static type checker (tested on 2.4.1)
     "pre-commit>=4.5.0",      # Tested on 4.7.0
-    "ipython>=9.0.0",         # Tested on 9.18.1
+    "ipython>=9.0.0",         # Tested on 9.19.1
     "bandit>=1.9.0",          # Tested on 1.9.4
     "pip-audit>=2.9.0",       # Dependency vulnerability scanning (tested on 2.10.1)
     "pyupgrade>=3.21.0",      # Tested on 3.22.0
@@ -170,7 +170,7 @@ dev = [
     "sphinx>=9.0.0",                    # Tested on 9.2.0
     "furo>=2025.0.0",                   # Modern Sphinx theme (tested on 2025.12.19)
     "sphinx-copybutton>=0.5.2",         # Copy button for code blocks
-    "sphinx-autodoc-typehints>=3.5.0",  # Tested on 3.17.6
+    "sphinx-autodoc-typehints>=3.5.0",  # Tested on 3.17.7
     "sphinx-design>=0.6.0",             # For grid cards and tabs (tested on 0.8.0)
     "myst-parser>=5.0.0",               # Tested on 5.2.0
 
@@ -517,7 +517,7 @@ addopts = [
     "-n", "2",  # Fixed 2 workers to prevent memory exhaustion (was: 4)
     "--dist", "loadgroup",  # Honor serial groups; conftest groups other tests by scope
     # Coverage disabled for faster CI (enable locally with pytest --cov)
-    # Test suite: 9,841 tests collected (as of 2026-11-20)
+    # Test suite: 11,451 tests collected (as of 2026-12-01)
     # Coverage: 82% when last measured (2026-03-12), target 80%; not re-measured since
     # "--cov=nlsq",
     # "--cov-report=term-missing",
@@ -584,7 +584,7 @@ omit = [
 ]
 
 [tool.coverage.report]
-# Test suite: 9,841 tests collected (as of 2026-11-20)
+# Test suite: 11,451 tests collected (as of 2026-12-01)
 # Coverage: 82% when last measured (2026-03-12), target 80%; not re-measured since
 # Industry-standard for scientific computing libraries: 70-80%
 precision = 2
