@@ -202,7 +202,7 @@ Your complete navigation guide:
 5. **Batch Fitting Many Datasets** (`batch_fitting_many_datasets.py`, script only)
    - Hundreds of small datasets from Python, without `nlsq batch` YAML files
    - Reusing one `CurveFit` instance (`flength` avoids recompiling for ragged sizes)
-   - `jax.vmap` over a single compiled solver (~9x on CPU, more on GPU), with covariance
+   - `jax.vmap` over a single compiled solver (about 8-9x per dataset in CPU runs), with covariance
    - Ragged datasets via zero-weighted padding
    - **Time**: 15-20 min | **Level**: ●●● Advanced
 
@@ -462,13 +462,13 @@ popt, pcov = fit(model, x, y, p0=p0, multistart=True, n_starts=15, sampler="lhs"
 
 NLSQ provides advanced features for performance-critical applications:
 
-| Feature | Purpose | Typical Speedup | Memory Reduction |
-|---------|---------|-----------------|------------------|
-| **MemoryPool** | Reuse pre-allocated buffers | 2-5x | 90-99% allocations |
-| **SparseJacobian** | Exploit sparsity patterns | 1-3x | 10-100x memory |
-| **AdaptiveHybridStreamingOptimizer** | Process huge datasets | N/A | Unlimited |
-| **Multi-Start** | Escape local minima | N/A | Finds global optimum |
-| **Workflow System** | Auto-select strategy | Optimal | Optimal |
+| Feature | Purpose |
+|---------|---------|
+| **MemoryPool** | Reuse pre-allocated buffers |
+| **SparseJacobian** | Exploit sparsity patterns |
+| **AdaptiveHybridStreamingOptimizer** | Process huge datasets |
+| **Multi-Start** | Escape local minima |
+| **Workflow System** | Auto-select strategy |
 
 ### When to Optimize
 

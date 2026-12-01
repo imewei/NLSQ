@@ -266,7 +266,8 @@ Optimization Tips
 ~~~~~~~~~~~~~~~~~
 
 1. **Check sparsity first**: Many large problems have sparse Jacobians
-2. **Use iterative solvers**: CG and LSQR use less memory than SVD
+2. **Use the iterative solver**: ``solver='cg'`` uses less memory than ``'svd'``
+   (``'lsqr'`` runs the same solver)
 3. **Stream from disk**: Use HDF5 for datasets larger than RAM
 4. **Monitor progress**: Use ``fit_with_progress`` for long fits
 

@@ -29,13 +29,12 @@ Plots are saved to the figures/ directory instead of displayed inline.
 # 5. **Batch Strategies**: Processing thousands of fits efficiently
 # 6. **Benchmarking**: Measuring and comparing performance
 #
-# ### Performance Targets
+# ### Performance
 #
-# Typical NLSQ performance (depends on hardware, problem size):
-# - **Cold start (first call)**: 0.5-2 seconds (includes JIT compilation)
-# - **Warm calls (cached)**: 1-50 ms per fit
-# - **GPU speedup**: 5-50x for large batches vs CPU
-# - **Batch throughput**: 100-10,000 fits/second (GPU, batched)
+# Timings depend on your hardware and problem size; this script measures them.
+# The first call includes JIT compilation, and later calls reuse the compiled
+# code. Same-device benchmark results are in the
+# [README](https://github.com/imewei/NLSQ#performance).
 #
 # ### Hardware Requirements
 #
@@ -183,7 +182,7 @@ print("  → Expected - different models need different compilations")
 # ======================================================================
 # ## Part 2: GPU Acceleration
 #
-# Leverage GPU for massive speedups on large problems.
+# Use a GPU for large problems; small fits can be slower on a GPU than a CPU.
 # ======================================================================
 
 
@@ -549,7 +548,7 @@ print("  - Superlinear scaling: May indicate memory issues or poor caching")
 #
 # **For Maximum Speed:**
 #
-# 1. ✅ **Use GPU** if available (5-50x speedup for large problems)
+# 1. ✅ **Use GPU** for large problems if available
 # 2. ✅ **Keep array shapes consistent** to avoid recompilation
 # 3. ✅ **Use streaming optimizer** for large datasets (memory-efficient)
 # 4. ✅ **Batch process** with `vmap` for many small datasets (see Part 3 for

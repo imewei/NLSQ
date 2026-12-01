@@ -1,6 +1,17 @@
 # Documentation Changelog
 
 ## Unreleased
+- Unsourced speedup and memory-reduction figures removed from docstrings, the example scripts and notebooks,
+  `examples/README.md` and `developer/performance_tuning_guide`; dated records (ADRs, the optimization case study)
+  are unchanged.
+- `LDMemoryConfig` docstring (`reference/large_data`): `streaming_max_epochs` is unread and
+  `streaming_batch_size` is read only by the CMA-ES route of `nlsq.fit`.
+- `CurveFit.curve_fit` docstring: `solver='minibatch'` does no batching and logs a warning; `batch_size` is only
+  validated and logged; `'lsqr'` runs the same solver as `'cg'`; the `solver` options render as a list.
+- `howto/optimize_performance` and `api/large_datasets_api`: no longer treat `'lsqr'` as a separate solver; the
+  sample solver timings are replaced by what `'auto'` selects.
+- `LargeDatasetFitter` docstring (`reference/large_data`): describes chunked fitting only, not streaming or
+  mini-batch gradient descent. The tutorial notebooks and scripts drop the "100-300x" and "10-300x" speed claims.
 - PDF build: no warnings or overfull/underfull boxes in the final LaTeX log. Code examples and tables that ran off
   the page now break across pages. Layout: ragged-right text, one-column index, smaller code and table type, and
   rule-only Examples/Notes boxes. HTML and PDF wrap signatures longer than 80 characters; `RECOMMENDATIONS` lists each

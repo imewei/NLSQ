@@ -62,7 +62,7 @@ class ProfileMetrics:
             ``"gpu"``, otherwise ``1.0``.
         """
         if self.backend == "gpu":
-            # GPU typically 100-300x faster for large problems
+            # Heuristic only, not a measurement; see the docstring
             return min(270, 100 * (self.n_data_points / 100000))
         return 1.0
 

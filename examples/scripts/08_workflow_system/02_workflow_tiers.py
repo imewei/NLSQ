@@ -82,7 +82,7 @@ def main():
         "streaming": {
             "description": "AdaptiveHybridStreamingOptimizer for huge datasets",
             "dataset_size": "When even data arrays exceed memory",
-            "memory": "O(batch_size) - mini-batch gradient descent",
+            "memory": "O(chunk_size) - L-BFGS warmup + chunked Gauss-Newton",
         },
     }
 
@@ -230,7 +230,7 @@ def main():
     ax.text(
         8, 4.0, "STREAMING", ha="center", va="center", fontsize=12, fontweight="bold"
     )
-    ax.text(8, 3.7, "Mini-batch optimizer", ha="center", va="center", fontsize=8)
+    ax.text(8, 3.7, "L-BFGS + Gauss-Newton", ha="center", va="center", fontsize=8)
 
     # No branch -> check peak_fits
     ax.plot([4.2, 2, 2], [5.8, 5.2, 4.5], "k-", linewidth=1)
@@ -405,7 +405,7 @@ def main():
     print("Strategies:")
     print("  standard:  Full in-memory computation, fastest for small datasets")
     print("  chunked:   Memory-managed chunking for large datasets")
-    print("  streaming: Mini-batch optimization with defense layers")
+    print("  streaming: Hybrid L-BFGS/Gauss-Newton with defense layers")
     print()
     print("Decision tree:")
     print("  1. data_gb > threshold_gb? → streaming (data doesn't fit)")

@@ -44,7 +44,7 @@ classifiers = [
 requires-python = ">=3.12"
 
 # ============================================================================
-# GPU ACCELERATION (20-100x speedup for large datasets)
+# GPU ACCELERATION
 # ============================================================================
 # Default: CPU-only JAX (works on ALL platforms: Linux, macOS, Windows)
 #

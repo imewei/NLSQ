@@ -22,8 +22,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the Streaming tab's "automatically enabled for large datasets (>500K points)" note went with it. Session and
   YAML fields are unchanged; values restored from an older session are still reported as unused, and Reset or a
   Guided-mode run returns them to their defaults.
+- **`LargeDatasetFitter._fit_with_streaming`**: a private method with no caller. The `LDMemoryConfig` docstring now
+  says `streaming_max_epochs` is read by nothing and `streaming_batch_size` only by the CMA-ES route of `nlsq.fit`.
 
 ### Fixed
+
+- **Mini-batch log**: `solver='minibatch'` now warns that mini-batch processing is not implemented and names the
+  conjugate-gradient solver instead of "LSMR"; the log line that reported an unused batch count is gone.
+- **Speed claims**: unsourced speedup and memory-reduction figures are gone from docstrings, example scripts and
+  notebooks, `examples/README.md` and the performance tuning guide. The interactive tutorial notebook now times GPU
+  fits up to 1,000,000 points, excluding compilation; the script warms up on the full array shape.
+- **Examples**: notebooks that still expected `curve_fit` to raise on `max_nfev`, used the reserved
+  `LDMemoryConfig.use_streaming`, or named a `global` extra or `NLSQ_WORKFLOW_GOAL` now match the library; a few
+  scripts and notebooks no longer describe streaming as mini-batch gradient descent or chunking as a moving average.
+  Earlier script fixes now reach the notebooks: the HPC notebook no longer deletes checkpoint directories or
+  `nlsq_fit.pbs` in the working directory; the damping ratio, cooperativity, titration and growth-curve analyses are
+  corrected; demo logs and plots go under `figures/`; and the quickstart no longer claims that sharing a `CurveFit`
+  object recompiles on every fit. Tutorials no longer promise "100-300x" or "10-300x" speedups. The
+  `09_gallery_advanced` titration script and notebook no longer crash in quick mode with 5 to 19 samples,
+  and the quickstart script no longer advises one `CurveFit` object per workload.
+
+- **`LargeDatasetFitter` docstring**: it no longer says the class streams or runs mini-batch gradient descent, claims
+  accuracy within 0.1% of a single-pass fit, or sets the reserved `use_streaming` options in its example.
+
+- **`solver` documentation**: the `curve_fit` docstring and docs no longer say `'minibatch'` processes data in
+  batches or picks a working `batch_size`, or that `'lsqr'` is an LSQR solver; both run the same solver as `'cg'`.
+  Wrong sample solver timings are removed, and the docstring's option list renders as a list.
 
 - **Small `warmup_learning_rate` rejected**: `HybridStreamingConfig(warmup_learning_rate=...)` below 1e-5 raised
   `ValueError` because it was ordered against `warmup_lr_careful`'s default. The order is now checked only when you

@@ -45,7 +45,6 @@ _jax_config = JAXConfig()
 import jax.numpy as jnp
 
 from nlsq.result import OptimizeResult, OptimizeWarning
-from nlsq.streaming.hybrid_config import HybridStreamingConfig
 from nlsq.streaming.normal_equations import as_real_p0
 from nlsq.streaming.strategy import build_large_strategy
 from nlsq.utils.logging import get_logger
@@ -359,17 +358,16 @@ class LDMemoryConfig:  # Renamed to avoid conflict with config.py
         or precision-weighted chunked route and never selects hybrid streaming from
         this flag. Pass ``strategy=Hybrid()`` to ``curve_fit_large`` for streaming.
     streaming_batch_size : int
-        Reserved with ``use_streaming``: chunk size for adaptive hybrid streaming
-        (default: 50000)
+        Not used by ``LargeDatasetFitter``; the CMA-ES route of ``nlsq.fit`` reads
+        it as its data chunk size (default: 50000)
     streaming_max_epochs : int
-        Reserved with ``use_streaming``: maximum Gauss-Newton iterations for adaptive
-        hybrid streaming (default: 10)
+        Reserved: validated, but nothing reads it (default: 10)
     min_success_rate : float
         Minimum success rate for chunked fitting (default: 0.5)
         If success rate falls below this threshold, fitting is considered failed
     save_diagnostics : bool
         Whether to compute and save detailed diagnostic statistics (default: False)
-        When False, skips statistical computations for successful chunks (5-10% faster)
+        When False, skips statistical computations for successful chunks
     gc_chunk_interval : int
         Chunks between memory checks (default: 10, FR-007)
         Sets how often resident memory is sampled during chunked processing;
@@ -1157,17 +1155,16 @@ def _normalize_inputs(
 class LargeDatasetFitter:
     """Large dataset curve fitting with automatic memory management and chunking.
 
-    This class handles datasets with millions to billions of points that exceed available
-    memory through automatic chunking, progressive parameter refinement, and streaming
-    optimization. It maintains fitting accuracy while preventing memory overflow through
-    dynamic memory monitoring and chunk size optimization.
+    This class handles datasets too large to fit in one pass. It splits them into chunks
+    sized from the available memory, fits each chunk and combines the chunk estimates.
+    The combined result is exact only in the linear case (see Performance
+    Characteristics).
 
     Core Capabilities
     -----------------
     - Automatic memory estimation based on data size and parameter count
     - Dynamic chunk size calculation considering available system memory
-    - Sequential parameter refinement across data chunks with convergence tracking
-    - Streaming optimization for unlimited datasets (no accuracy loss)
+    - Each chunk fit starts from the running combined estimate
     - Real-time progress monitoring with ETA for long-running fits
     - Full integration with NLSQ optimization algorithms and GPU acceleration
     - Multi-start optimization for global search (uses full data)
@@ -1177,13 +1174,11 @@ class LargeDatasetFitter:
     1. Estimates total memory requirements from dataset size and parameter count
     2. Calculates optimal chunk sizes considering available memory and safety margins
     3. Monitors actual memory usage during processing to prevent overflow
-    4. Uses streaming optimization for extremely large datasets (processes all data)
 
     Processing Strategies
     ---------------------
     - **Single Pass**: For datasets fitting within memory limits
     - **Sequential Chunking**: Processes data in optimal-sized chunks with parameter propagation
-    - **Streaming Optimization**: Mini-batch gradient descent for unlimited datasets (no subsampling)
 
     Multi-Start Optimization
     ------------------------
@@ -1198,7 +1193,6 @@ class LargeDatasetFitter:
       the default linear loss and no bounds (a robust loss, a nonlinear model or a bound
       makes it an approximation)
     - Bounds memory use by processing the data in chunks sized from the available memory
-    - Scales to datasets of unlimited size using streaming (processes all data)
     - Provides linear time complexity with respect to chunk count
 
     Thread Safety
@@ -1308,8 +1302,6 @@ class LargeDatasetFitter:
     ...     memory_limit_gb=8.0,
     ...     min_chunk_size=10000,
     ...     max_chunk_size=1000000,
-    ...     use_streaming=True,
-    ...     streaming_batch_size=50000
     ... )
     >>> fitter = LargeDatasetFitter(config=config)
     >>>
@@ -1334,14 +1326,16 @@ class LargeDatasetFitter:
 
     Notes
     -----
-    The sequential chunking algorithm maintains parameter accuracy by using each
-    chunk's result as the initial guess for the next chunk. This approach typically
-    maintains fitting accuracy within 0.1% of single-pass results for well-conditioned
-    problems while enabling processing of arbitrarily large datasets.
+    There is no subsampling (removed in v0.2.0) and no early stopping on
+    convergence: all chunks are processed unless a callback stops the fit. A chunk
+    that still fails after its retries is left out of the combined result (see
+    ``min_success_rate``).
 
-    For extremely large datasets, streaming optimization processes all data using
-    mini-batch gradient descent with no subsampling, ensuring zero accuracy loss
-    compared to subsampling approaches (removed in v0.2.0).
+    This class does not use the ``use_streaming``, ``streaming_batch_size`` or
+    ``streaming_max_epochs`` fields of ``LDMemoryConfig`` and never selects a
+    streaming optimizer. For a full-batch fit of very large data, use ``curve_fit_large``,
+    which by default runs exact streaming Levenberg-Marquardt at or above
+    ``size_threshold`` (1-D ``xdata`` and a pointwise model).
     """
 
     def __init__(
@@ -2172,7 +2166,7 @@ class LargeDatasetFitter:
             result["multistart_diagnostics"] = multistart_diagnostics
             return self._annotate_equivalence(result, stats.n_chunks)
 
-        # Handle chunked processing (will use streaming if enabled for very large datasets)
+        # Handle chunked processing
         # Non-blocking: a callback or model calling back in would deadlock a wait.
         if not self._chunked_fit_lock.acquire(blocking=False):
             raise RuntimeError(
@@ -2296,90 +2290,6 @@ class LargeDatasetFitter:
             # legitimate unit-variance/zero-correlation result and could be
             # used downstream by a caller that doesn't check `.success`.
             result["popt"] = result.x
-            result["pcov"] = np.full((len(result.x), len(result.x)), np.inf)
-            return result
-
-    def _fit_with_streaming(
-        self,
-        f: Callable,
-        xdata: np.ndarray,
-        ydata: np.ndarray,
-        p0: np.ndarray | list | None,
-        bounds: tuple,
-        method: str,
-        solver: str,
-        show_progress: bool,
-        **kwargs,
-    ) -> OptimizeResult:
-        """Fit very large dataset using adaptive hybrid streaming optimization."""
-        self.logger.info(
-            "Using adaptive hybrid streaming optimization for unlimited data "
-            f"({len(xdata):,} points). "
-            f"Chunk size: {self.config.streaming_batch_size:,}, "
-            f"Max iterations: {self.config.streaming_max_epochs}",
-        )
-
-        # Create adaptive hybrid streaming config
-        streaming_config = HybridStreamingConfig(
-            chunk_size=self.config.streaming_batch_size,
-            gauss_newton_max_iterations=self.config.streaming_max_epochs,
-        )
-
-        # Build the hybrid engine (AdaptiveHybridStreamingOptimizer)
-        strategy = build_large_strategy("hybrid", streaming_config)
-
-        # Convert p0 to array if needed
-        if p0 is None:
-            p0 = np.ones(2)  # Default 2-parameter model
-        elif isinstance(p0, list):
-            p0 = np.array(p0)
-
-        # Fit using streaming optimization
-        try:
-            result_dict = strategy.fit(
-                f,
-                xdata,
-                ydata,
-                p0,
-                bounds=bounds,
-                verbose=2 if show_progress else 1,
-            )
-
-            # Convert to OptimizeResult format
-            result = OptimizeResult(
-                x=result_dict["x"],
-                success=result_dict["success"],
-                message=result_dict["message"],
-                nfev=len(xdata),
-                fun=result_dict.get("fun"),
-            )
-            result["popt"] = result.x
-            # Not-estimated convention (used correctly elsewhere in this
-            # file): all-inf, not identity -- an identity here would look
-            # like a spuriously precise finite covariance to any caller
-            # that inspects .pcov without checking .success/whether
-            # result_dict actually carried one.
-            result["pcov"] = result_dict.get(
-                "pcov", np.full((len(result.x), len(result.x)), np.inf)
-            )
-
-            self.logger.info(
-                "Streaming fit completed. "
-                f"Final loss: {result_dict.get('streaming_diagnostics', {}).get('gauss_newton_diagnostics', {}).get('final_cost', 'N/A')}",
-            )
-
-            return result
-
-        except Exception as e:
-            self.logger.error(f"Streaming fit failed: {e}")
-            result = OptimizeResult(
-                x=p0 if p0 is not None else _unfitted_params(f, None),
-                success=False,
-                message=f"Streaming fit failed: {e}",
-            )
-            result["popt"] = result.x
-            # Not-estimated convention: all-inf, not identity (see comment
-            # on the success-path fallback above).
             result["pcov"] = np.full((len(result.x), len(result.x)), np.inf)
             return result
 
@@ -3381,8 +3291,8 @@ class LargeDatasetFitter:
             )
             # Add empty popt and pcov for consistency
             result["popt"] = fallback
-            # Not-estimated convention: all-inf, not identity (see comment
-            # on the streaming-fit failure fallback above).
+            # Not-estimated convention: all-inf, not identity, which would look
+            # like a spuriously precise covariance.
             result["pcov"] = np.full((len(result["popt"]), len(result["popt"])), np.inf)
             # Keep the per-chunk records: they say which chunks failed and why.
             result["chunk_results"] = chunk_results
@@ -3800,8 +3710,8 @@ class LargeDatasetFitter:
             )
             # Add empty popt and pcov for consistency
             result["popt"] = fallback
-            # Not-estimated convention: all-inf, not identity (see comment
-            # on the streaming-fit failure fallback above).
+            # Not-estimated convention: all-inf, not identity, which would look
+            # like a spuriously precise covariance.
             result["pcov"] = np.full((len(result["popt"]), len(result["popt"])), np.inf)
             return result
 

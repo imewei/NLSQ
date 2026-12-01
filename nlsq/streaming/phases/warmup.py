@@ -613,9 +613,8 @@ class WarmupPhase:
     This class encapsulates the L-BFGS warmup logic that provides
     warm-started parameters for the streaming Gauss-Newton phase.
 
-    L-BFGS provides 5-10x faster convergence to the basin of attraction
-    compared to first-order warmup by using approximate second-order
-    (Hessian) information.
+    L-BFGS uses approximate second-order (Hessian) information to move into
+    the basin of attraction.
 
     Parameters
     ----------

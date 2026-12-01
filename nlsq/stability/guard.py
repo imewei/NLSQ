@@ -145,7 +145,7 @@ def solve_with_cholesky_fallback(
     Notes
     -----
     For positive definite matrices (e.g., J^T J + λI with λ > 0), Cholesky is
-    approximately 3x faster than eigenvalue decomposition. The JAX-compatible
+    cheaper than eigenvalue decomposition. The JAX-compatible
     fallback pattern uses NaN detection instead of Python try/except.
 
     Non-finite ``A`` or ``b`` give a NaN solution with ``used_cholesky=False``.

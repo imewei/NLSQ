@@ -13,8 +13,8 @@ hundreds of small datasets. Two patterns work directly from the Python API:
 2. `jax.vmap` one compiled solver over all datasets at once. About 9x faster
    per dataset on that CPU run (0.87 ms/dataset), because every dataset is
    solved inside a single XLA kernel, at the cost of writing the solver
-   yourself and needing equal-length (padded) datasets. The gap is larger on
-   a GPU; measure on your hardware.
+   yourself and needing equal-length (padded) datasets. Measure on your
+   hardware.
 
 Pattern 2 agrees with pattern 1 to 2.6e-07 on parameters and 1.9e-09 on
 standard errors, so on a smooth unbounded model the speed costs no accuracy.

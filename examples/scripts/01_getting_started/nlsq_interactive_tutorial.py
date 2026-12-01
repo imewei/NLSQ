@@ -21,7 +21,7 @@ from pathlib import Path
 # 3. 🎯 Parameter bounds and constraints
 # 4. 🔧 Error handling and diagnostics
 # 5. 💾 Large dataset handling (millions of points)
-# 6. ⚡ GPU acceleration (100x+ speedups)
+# 6. ⚡ GPU acceleration for large datasets
 # 7. 🚀 Advanced features (callbacks, robust fitting, auto p0)
 #
 # **Time**: ~45 minutes
@@ -767,9 +767,9 @@ if current_backend == "gpu" and not QUICK:
     x_gpu = np.linspace(0, 10, n_gpu)
     y_gpu = 5.0 * np.exp(-0.3 * x_gpu) + 1.0 + np.random.normal(0, 0.2, size=n_gpu)
 
-    # Warmup (JIT compilation)
+    # Warmup: compilation depends on the array shape, so use the full arrays
     print("Warming up JIT compiler...")
-    _ = curve_fit(exponential_decay, x_gpu[:1000], y_gpu[:1000], p0=[5, 0.3, 1])
+    _ = curve_fit(exponential_decay, x_gpu, y_gpu, p0=[5, 0.3, 1])
 
     # GPU timing
     print(f"\nFitting {n_gpu:,} points on GPU...")
@@ -784,7 +784,9 @@ if current_backend == "gpu" and not QUICK:
     )
 
     # Note: CPU comparison would require JAX_PLATFORM_NAME=cpu environment variable
-    print("\n💡 GPU acceleration provides 100-300x speedup vs SciPy on large datasets!")
+    print(
+        "\n💡 GPU acceleration pays off on large datasets; see Performance in the README."
+    )
 else:
     print("\n💻 Running on CPU. To use GPU:")
     print("   1. Go to Runtime → Change runtime type")
@@ -897,7 +899,7 @@ plt.close()
 # ✅ Apply parameter bounds and constraints
 # ✅ Handle errors and monitor optimization progress
 # ✅ Work with large datasets (millions of points)
-# ✅ Leverage GPU acceleration for 100x+ speedups
+# ✅ Leverage GPU acceleration for large datasets
 # ✅ Use advanced features (callbacks, robust fitting)
 #
 # ### 📚 Additional Resources

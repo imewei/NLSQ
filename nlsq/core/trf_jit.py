@@ -105,7 +105,7 @@ def _conjugate_gradient_solve(
 ) -> tuple[jnp.ndarray, jnp.ndarray, jnp.ndarray]:
     """Solve (J^T J + alpha*I) p = -J^T f using CG.
 
-    Uses jax.lax.while_loop for 3-8x GPU acceleration.
+    Uses jax.lax.while_loop.
 
     Parameters
     ----------

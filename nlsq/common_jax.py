@@ -521,7 +521,6 @@ class CommonJIT:
     ----------------------------
     - **Memory Usage**: O(1) additional memory overhead
     - **Compilation Time**: One-time cost during initialization
-    - **Execution Speed**: 10-100x faster than pure NumPy on GPU
     - **Numerical Precision**: Full double precision support
 
     Technical Implementation
