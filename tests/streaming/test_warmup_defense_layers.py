@@ -351,8 +351,6 @@ class TestLayer2AdaptiveLearningRate:
         config = HybridStreamingConfig(
             enable_warm_start_detection=False,  # Disable Layer 1 to test Layer 2
             enable_adaptive_warmup_lr=True,
-            warmup_lr_refinement=1e-6,
-            warmup_lr_careful=1e-5,
             warmup_learning_rate=0.001,
             warmup_iterations=5,
             max_warmup_iterations=10,
@@ -388,8 +386,6 @@ class TestLayer2AdaptiveLearningRate:
         config = HybridStreamingConfig(
             enable_warm_start_detection=False,
             enable_adaptive_warmup_lr=True,
-            warmup_lr_refinement=1e-6,
-            warmup_lr_careful=1e-5,
             warmup_learning_rate=0.001,
             warmup_iterations=5,
             max_warmup_iterations=10,
@@ -415,8 +411,6 @@ class TestLayer2AdaptiveLearningRate:
         config = HybridStreamingConfig(
             enable_warm_start_detection=False,
             enable_adaptive_warmup_lr=True,
-            warmup_lr_refinement=1e-6,
-            warmup_lr_careful=1e-5,
             warmup_learning_rate=0.001,
             warmup_iterations=5,
             max_warmup_iterations=10,
@@ -459,36 +453,6 @@ class TestLayer2AdaptiveLearningRate:
         # Check LR mode is fixed
         assert result.get("lr_mode") == "fixed"
         assert optimizer._warmup_lr_mode == "fixed"
-
-    def test_adaptive_lr_ordering_constraint(self):
-        """Test that LR values must be ordered: refinement <= careful <= base."""
-        # Valid ordering
-        config_valid = HybridStreamingConfig(
-            enable_adaptive_warmup_lr=True,
-            warmup_lr_refinement=1e-6,
-            warmup_lr_careful=1e-5,
-            warmup_learning_rate=0.001,
-        )
-        assert config_valid.warmup_lr_refinement <= config_valid.warmup_lr_careful
-        assert config_valid.warmup_lr_careful <= config_valid.warmup_learning_rate
-
-        # Invalid ordering: refinement > careful
-        with pytest.raises(ValueError, match="warmup_lr_refinement"):
-            HybridStreamingConfig(
-                enable_adaptive_warmup_lr=True,
-                warmup_lr_refinement=1e-4,
-                warmup_lr_careful=1e-5,
-                warmup_learning_rate=0.001,
-            )
-
-        # Invalid ordering: careful > base
-        with pytest.raises(ValueError, match="warmup_lr_careful"):
-            HybridStreamingConfig(
-                enable_adaptive_warmup_lr=True,
-                warmup_lr_refinement=1e-6,
-                warmup_lr_careful=0.01,
-                warmup_learning_rate=0.001,
-            )
 
     def test_lr_mode_recorded_in_phase_history(self, simple_model, poor_initial_data):
         """Test that LR mode is recorded in phase_history."""
@@ -877,8 +841,6 @@ class TestDefenseLayerConfigValidation:
         assert config.warm_start_threshold == 0.01
 
         # Layer 2
-        assert config.warmup_lr_refinement == 1e-6
-        assert config.warmup_lr_careful == 1e-5
         assert config.warmup_learning_rate == 0.001
 
         # Layer 3
@@ -914,22 +876,6 @@ class TestDefenseLayerConfigValidation:
             HybridStreamingConfig(
                 enable_warm_start_detection=True,
                 warm_start_threshold=1.5,
-            )
-
-    def test_lr_values_must_be_positive(self):
-        """Test LR values must be positive when adaptive LR is enabled."""
-        # Invalid: zero refinement LR
-        with pytest.raises(ValueError, match="warmup_lr_refinement"):
-            HybridStreamingConfig(
-                enable_adaptive_warmup_lr=True,
-                warmup_lr_refinement=0.0,
-            )
-
-        # Invalid: negative careful LR
-        with pytest.raises(ValueError, match="warmup_lr_careful"):
-            HybridStreamingConfig(
-                enable_adaptive_warmup_lr=True,
-                warmup_lr_careful=-1e-5,
             )
 
 
@@ -1050,8 +996,6 @@ class TestLayerInteractions:
             warm_start_threshold=0.001,  # Low threshold - won't skip
             # Layer 2
             enable_adaptive_warmup_lr=True,
-            warmup_lr_refinement=1e-6,
-            warmup_lr_careful=1e-5,
             warmup_learning_rate=0.001,
             # Layer 3
             enable_cost_guard=True,
@@ -1607,10 +1551,6 @@ class TestDefenseLayerPresets:
         assert config.warm_start_threshold == 0.01
         assert config.cost_increase_tolerance == 0.05
         assert config.max_warmup_step_size == 0.05
-
-        # Ultra-conservative LR ordering
-        assert config.warmup_lr_refinement < config.warmup_lr_careful
-        assert config.warmup_lr_careful < config.warmup_learning_rate
 
     def test_defense_relaxed_preset(self):
         """Test defense_relaxed preset has correct values."""

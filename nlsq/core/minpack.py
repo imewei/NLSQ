@@ -1622,8 +1622,6 @@ def _fit_global_multistart(
         p0 = _initialize_feasible(*prepare_bounds(bounds, n_params))
     p0_arr = np.atleast_1d(p0)
 
-    from nlsq.streaming.hybrid_config import replace_config
-
     # Reuse the selector's budget-derived chunk_size (real detected/
     # overridden memory) when available; only build a fresh default
     # config if this was reached without one.
@@ -1632,7 +1630,7 @@ def _fit_global_multistart(
         if isinstance(memory_config, HybridStreamingConfig)
         else HybridStreamingConfig()
     )
-    config = replace_config(
+    config = dataclasses.replace(
         base_config,
         normalize=True,
         warmup_iterations=200,
@@ -4845,9 +4843,7 @@ class CurveFit:
                         "method='auto' (streaming strategy)", gtol=True
                     )
                 else:
-                    from nlsq.streaming.hybrid_config import replace_config
-
-                    config = replace_config(config, gauss_newton_tol=gtol)
+                    config = dataclasses.replace(config, gauss_newton_tol=gtol)
             self._warn_unsupported_args(
                 "method='auto' (streaming strategy)",
                 compute_diagnostics=bool(compute_diagnostics),

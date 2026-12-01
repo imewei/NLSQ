@@ -7,17 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Deprecated
-
-- **`HybridStreamingConfig.warmup_lr_refinement` and `warmup_lr_careful`**: the optimizer never read them. A
-  non-default value passed to the constructor (also through `dataclasses.replace`) now raises a `FutureWarning`;
-  assigning the attribute later does not. Use `lbfgs_refinement_step_size` / `lbfgs_careful_step_size`.
-  `defense_strict()` and `defense_relaxed()` no longer set them, so those presets report the defaults
-  (1e-6, 1e-5) instead of (1e-7, 1e-6) and (1e-5, 1e-4). A non-default value is still validated, including the
-  ordering against `warmup_learning_rate`.
-
 ### Removed
 
+- **BREAKING: `HybridStreamingConfig.warmup_lr_refinement` and `warmup_lr_careful`**: the optimizer never read them.
+  The constructor and `method="hybrid_streaming"` now raise `TypeError` for either name, and the `fit` workflows
+  warn that the keyword is ignored. Delete the argument to keep the same fits; the step sizes that are read are
+  `lbfgs_refinement_step_size` and `lbfgs_careful_step_size`. The check ordering them against
+  `warmup_learning_rate` is gone, and `streaming.validators.validate_defense_layer_config` no longer takes
+  `enable_adaptive_lr`, `lr_refinement`, `lr_careful` or `lr_default`. A `HybridStreamingConfig` pickled with v0.8.1
+  no longer loads (`AttributeError`); build it again. No release warned about this first.
+- **BREAKING: `ProfileMetrics.speedup_vs_scipy()` and the `estimated_speedup_vs_scipy` key of `to_dict()`**: a
+  heuristic (up to 270 on GPU), not a measurement. Time both libraries on the same device instead. No release warned
+  about this first.
 - **GUI Advanced Options: the Streaming and Defense Layers tabs.** The app never passed their settings to a fit, and
   the Streaming tab's "automatically enabled for large datasets (>500K points)" note went with it. Session and
   YAML fields are unchanged; values restored from an older session are still reported as unused, and Reset or a
@@ -50,8 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Wrong sample solver timings are removed, and the docstring's option list renders as a list.
 
 - **Small `warmup_learning_rate` rejected**: `HybridStreamingConfig(warmup_learning_rate=...)` below 1e-5 raised
-  `ValueError` because it was ordered against `warmup_lr_careful`'s default. The order is now checked only when you
-  set `warmup_lr_refinement` or `warmup_lr_careful` to a non-default value.
+  `ValueError` because it was ordered against a rate the optimizer never read; that rate is removed (see Removed).
 
 - **Ignored `max_jacobian_elements_for_svd`**: `curve_fit` and every `fit` workflow now raise one `OptimizeWarning`
   for a non-default value, as does the in-memory path of `curve_fit_large`. The value is no longer handed to
@@ -77,8 +77,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Docstrings of options without effect**: `max_jacobian_elements_for_svd` does nothing in `curve_fit` and
   `curve_fit_large` (use `CurveFit(enable_stability=True, ...)`); `curve_fit` and `fit` with
-  `method="hybrid_streaming"` ignore `timeit` with a warning; `warmup_lr_refinement` and `warmup_lr_careful` are
-  validated but not read.
+  `method="hybrid_streaming"` ignore `timeit` with a warning.
 
 - **Covariance of a rank-deficient Jacobian** (#94). `curve_fit` could return a finite covariance that was wrong by more
   than 1000x (round-off in the computed null vector, divided by a small column norm, hid the error from the acceptance

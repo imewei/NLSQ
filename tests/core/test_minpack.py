@@ -18,6 +18,8 @@ from numpy.testing import (
 from pytest import raises as assert_raises
 
 from nlsq import CurveFit
+from nlsq.core.workflow import MemoryBudgetSelector
+from nlsq.streaming.hybrid_config import HybridStreamingConfig
 
 
 class ReturnShape:
@@ -914,3 +916,19 @@ class TestCurveFitEnhancements:
                 solver="minibatch",
                 batch_size=batch_size,
             )
+
+    def test_auto_streaming_passes_gtol_to_hybrid_config(self, monkeypatch):
+        """gtol sets the one tolerance of the streaming route of method='auto'."""
+        x, y = self.generate_test_data()
+        monkeypatch.setattr(
+            MemoryBudgetSelector,
+            "select",
+            lambda self, **kwargs: ("streaming", HybridStreamingConfig()),
+        )
+
+        with mock.patch.object(self.cf_default, "_curve_fit_hybrid_streaming") as fit:
+            self.cf_default.curve_fit(
+                self.exponential_func, x, y, method="auto", gtol=1e-5
+            )
+
+        assert fit.call_args.kwargs["config"].gauss_newton_tol == 1e-5

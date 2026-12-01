@@ -694,10 +694,6 @@ class TestValidateDefenseLayerConfig:
         validate_defense_layer_config(
             enable_warm_start=False,
             warm_start_threshold=2.0,  # Invalid but ignored
-            enable_adaptive_lr=False,
-            lr_refinement=-1,  # Invalid but ignored
-            lr_careful=-1,  # Invalid but ignored
-            lr_default=-1,  # Invalid but ignored
             enable_cost_guard=False,
             cost_tolerance=-1,  # Invalid but ignored
             enable_step_clipping=False,
@@ -709,10 +705,6 @@ class TestValidateDefenseLayerConfig:
         validate_defense_layer_config(
             enable_warm_start=True,
             warm_start_threshold=0.01,
-            enable_adaptive_lr=True,
-            lr_refinement=1e-6,
-            lr_careful=1e-5,
-            lr_default=0.001,
             enable_cost_guard=True,
             cost_tolerance=0.05,
             enable_step_clipping=True,
@@ -725,27 +717,6 @@ class TestValidateDefenseLayerConfig:
             validate_defense_layer_config(
                 enable_warm_start=True,
                 warm_start_threshold=1.5,
-                enable_adaptive_lr=False,
-                lr_refinement=1e-6,
-                lr_careful=1e-5,
-                lr_default=0.001,
-                enable_cost_guard=False,
-                cost_tolerance=0.05,
-                enable_step_clipping=False,
-                max_step_size=0.1,
-            )
-
-    def test_lr_progression_invalid(self):
-        """Test invalid learning rate progression."""
-        # refinement > careful should fail
-        with pytest.raises(ConfigValidationError):
-            validate_defense_layer_config(
-                enable_warm_start=False,
-                warm_start_threshold=0.01,
-                enable_adaptive_lr=True,
-                lr_refinement=1e-4,  # > lr_careful
-                lr_careful=1e-5,
-                lr_default=0.001,
                 enable_cost_guard=False,
                 cost_tolerance=0.05,
                 enable_step_clipping=False,
@@ -758,10 +729,6 @@ class TestValidateDefenseLayerConfig:
             validate_defense_layer_config(
                 enable_warm_start=False,
                 warm_start_threshold=0.01,
-                enable_adaptive_lr=False,
-                lr_refinement=1e-6,
-                lr_careful=1e-5,
-                lr_default=0.001,
                 enable_cost_guard=True,
                 cost_tolerance=-0.1,
                 enable_step_clipping=False,
@@ -774,10 +741,6 @@ class TestValidateDefenseLayerConfig:
             validate_defense_layer_config(
                 enable_warm_start=False,
                 warm_start_threshold=0.01,
-                enable_adaptive_lr=False,
-                lr_refinement=1e-6,
-                lr_careful=1e-5,
-                lr_default=0.001,
                 enable_cost_guard=False,
                 cost_tolerance=0.05,
                 enable_step_clipping=True,

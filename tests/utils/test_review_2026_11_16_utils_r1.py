@@ -14,7 +14,7 @@ import pytest
 import nlsq.utils.logging as nlsq_logging
 from nlsq.utils.diagnostics import OptimizationDiagnostics
 from nlsq.utils.logging import NLSQLogger
-from nlsq.utils.profiler import PerformanceProfiler, ProfileMetrics
+from nlsq.utils.profiler import PerformanceProfiler
 from nlsq.utils.profiler_visualization import ProfilerVisualization, ProfilingDashboard
 from nlsq.utils.safe_serialize import SafeSerializationError, safe_loads
 from nlsq.utils.validators import InputValidator
@@ -201,16 +201,6 @@ def test_safe_loads_plain_dict_with_unrelated_type_key_still_loads():
 
 
 # --------------------------------------------------------------------------
-# profiler.py
-# --------------------------------------------------------------------------
-def test_profile_metrics_speedup_is_labelled_estimate():
-    d = ProfileMetrics(backend="gpu", n_data_points=100).to_dict()
-    assert "speedup_vs_scipy" not in d  # not exported as if measured
-    assert "estimated_speedup_vs_scipy" in d
-    assert "estimate" in (ProfileMetrics.speedup_vs_scipy.__doc__ or "").lower()
-
-
-# --------------------------------------------------------------------------
 # profiler_visualization.py
 # --------------------------------------------------------------------------
 def _profiler_with(name="p", **kw):
@@ -336,8 +326,8 @@ def test_optimization_error_tolerates_gtol_none():
 def test_update_current_does_not_overwrite_methods():
     prof = PerformanceProfiler()
     with prof.profile("m"):
-        prof.update_current(speedup_vs_scipy=2.5)  # a method name: metadata, no crash
-    assert prof.get_metrics("m")[0].metadata["speedup_vs_scipy"] == 2.5
+        prof.update_current(to_dict=2.5)  # a method name: metadata, no crash
+    assert prof.get_metrics("m")[0].metadata["to_dict"] == 2.5
 
 
 def test_max_condition_number_ignores_nan_entries():

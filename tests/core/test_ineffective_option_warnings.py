@@ -1,6 +1,5 @@
 """Options that have no effect must say so, once, at the caller's line."""
 
-import dataclasses
 import warnings
 
 import jax.numpy as jnp
@@ -15,7 +14,6 @@ from nlsq import (
     fit,
 )
 from nlsq.result.optimize_warning import OptimizeWarning
-from nlsq.streaming.hybrid_config import replace_config
 
 X = np.linspace(0, 4, 80)
 Y = 2 * np.exp(-0.7 * X) + 0.01 * np.random.default_rng(0).normal(size=80)
@@ -90,59 +88,38 @@ def test_curve_fit_svd_limit_warning_class():
         curve_fit(_model, X, Y, p0=P0, max_jacobian_elements_for_svd=5)
 
 
-@pytest.mark.parametrize("name", ["warmup_lr_refinement", "warmup_lr_careful"])
-def test_deprecated_warmup_rate_warns(name):
-    hits = _record(lambda: HybridStreamingConfig(**{name: 5e-6}), name)
-    assert [w.category for w in hits] == [FutureWarning]
-    assert hits[0].filename == __file__
+REMOVED_RATES = ["warmup_lr_refinement", "warmup_lr_careful"]
 
 
-@pytest.mark.parametrize(
-    "preset",
-    [
-        "aggressive",
-        "conservative",
-        "memory_optimized",
-        "with_multistart",
-        "defense_strict",
-        "defense_relaxed",
-        "defense_disabled",
-        "scientific_default",
-    ],
-)
-def test_presets_set_no_deprecated_rate(preset):
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", FutureWarning)
-        HybridStreamingConfig()
-        getattr(HybridStreamingConfig, preset)()
+@pytest.mark.parametrize("name", REMOVED_RATES)
+def test_removed_warmup_rate_is_rejected(name):
+    with pytest.raises(TypeError, match=name):
+        HybridStreamingConfig(**{name: 5e-6})
+    assert not hasattr(HybridStreamingConfig, name)
 
 
-def test_fit_with_deprecated_rate_warns_once():
-    """The library copies the config to apply gtol; that must not warn again."""
-
-    def run():
-        config = HybridStreamingConfig(warmup_lr_careful=5e-5, verbose=0)
-        fit(_model, X, Y, p0=P0, workflow=config, gtol=1e-6)
-
-    hits = _record(run, "warmup_lr_careful")
-    assert [w.filename for w in hits] == [__file__]
-
-
-@pytest.mark.parametrize("entry", [curve_fit, curve_fit_large])
-def test_deprecated_rate_keyword_warns_once_at_callers_line(entry):
+@pytest.mark.parametrize("name", REMOVED_RATES)
+def test_removed_warmup_rate_keyword_is_reported_by_fit(name):
+    config = HybridStreamingConfig(verbose=0)
     hits = _record(
-        lambda: entry(
+        lambda: fit(_model, X, Y, p0=P0, workflow=config, **{name: 5e-6}), name
+    )
+    assert [(w.category, w.filename) for w in hits] == [(OptimizeWarning, __file__)]
+
+
+@pytest.mark.parametrize("name", REMOVED_RATES)
+@pytest.mark.parametrize("entry", [curve_fit, curve_fit_large])
+def test_removed_warmup_rate_keyword_is_rejected_by_hybrid_fit(entry, name):
+    with pytest.raises(TypeError, match=name):
+        entry(
             _model,
             X,
             Y,
             p0=P0,
             method="hybrid_streaming",
-            warmup_lr_careful=5e-5,
             verbose=0,
-        ),
-        "warmup_lr_careful",
-    )
-    assert [w.filename for w in hits] == [__file__]
+            **{name: 5e-6},
+        )
 
 
 class _EngineReached(Exception):
@@ -182,23 +159,6 @@ def test_hybrid_route_is_silent_about_options_it_honours(route, monkeypatch):
         lambda: fit(_model, X, Y, p0=P0, **route, **extra),
         "streaming workflow ignores",
     )
-
-
-def test_replaced_config_warns_at_each_callers_line():
-    base = HybridStreamingConfig()
-    with warnings.catch_warnings(record=True) as records:
-        warnings.simplefilter("default")
-        dataclasses.replace(base, warmup_lr_careful=2e-5)
-        dataclasses.replace(base, warmup_lr_careful=3e-5)
-    assert [w.filename for w in records] == [__file__, __file__]
-    assert records[0].lineno != records[1].lineno
-
-
-def test_failed_copy_does_not_silence_later_deprecation_warnings():
-    with pytest.raises(ValueError):
-        replace_config(HybridStreamingConfig(), chunk_size=-1)
-    with pytest.warns(FutureWarning, match="warmup_lr_careful"):
-        HybridStreamingConfig(warmup_lr_careful=5e-5)
 
 
 @pytest.mark.parametrize(

@@ -178,8 +178,6 @@ class TestBackwardCompatibility:
             enable_warm_start_detection=True,
             warm_start_threshold=0.01,
             enable_adaptive_warmup_lr=True,
-            warmup_lr_refinement=1e-6,
-            warmup_lr_careful=1e-5,
             enable_cost_guard=True,
             cost_increase_tolerance=0.05,
             enable_step_clipping=True,
