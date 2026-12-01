@@ -1,5 +1,5 @@
 # Pre-commit configuration
-# Updated: 2026-11-20
+# Updated: 2026-12-01
 # Python 3.13 (supports >=3.12), uv package manager
 # Tool versions below match uv.lock (ruff, mypy, pyupgrade, bandit)
 #
@@ -65,12 +65,12 @@ repos:
         exclude: ^(tests/|examples/|benchmarks/)
 
   - repo: https://github.com/python-jsonschema/check-jsonschema
-    rev: 0.37.0
+    rev: 0.40.0
     hooks:
       - id: check-github-workflows
 
   - repo: https://github.com/codespell-project/codespell
-    rev: v2.4.2
+    rev: v2.4.3
     hooks:
       - id: codespell
         args: ['--skip=*.ipynb,*.html', '--ignore-words-list=nd,coo,assertIn,deques,fo,truncat,strat']

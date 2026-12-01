@@ -8,6 +8,7 @@ on:
       - "nlsq/**"
       - ".github/workflows/docs.yml"
       - "pyproject.toml"
+      - "uv.lock"
   pull_request:
     branches: [main]
     paths:
@@ -15,6 +16,7 @@ on:
       - "nlsq/**"
       - ".github/workflows/docs.yml"
       - "pyproject.toml"
+      - "uv.lock"
   workflow_dispatch:
 
 permissions:

@@ -23,6 +23,8 @@ SRC_DIR := nlsq
 TEST_DIR := tests
 DOCS_DIR := docs
 VENV := .venv
+# The publish and clean-venv prompts need bash (`read -n`, `[[ ]]`)
+SHELL := bash
 
 # ===================
 # Platform detection
@@ -95,13 +97,15 @@ endif
 # ===================
 # Colors for output
 # ===================
-BOLD := \033[1m
-RESET := \033[0m
-BLUE := \033[34m
-GREEN := \033[32m
-YELLOW := \033[33m
-RED := \033[31m
-CYAN := \033[36m
+# A real escape character: under `SHELL := bash`, echo prints a literal \033 as text
+ESC := $(shell printf '\033')
+BOLD := $(ESC)[1m
+RESET := $(ESC)[0m
+BLUE := $(ESC)[34m
+GREEN := $(ESC)[32m
+YELLOW := $(ESC)[33m
+RED := $(ESC)[31m
+CYAN := $(ESC)[36m
 
 # Default target
 .DEFAULT_GOAL := help
@@ -210,7 +214,7 @@ else
 	@echo "Using pip: '--group' requires pip >= 25.1"
 	@pip install -e ".[gui]" --group dev --group bench
 endif
-	@$(RUN_CMD) pre-commit install 2>/dev/null || true
+	@$(RUN_CMD) pre-commit install || echo "$(YELLOW)Warning: git hooks not installed (see the error above)$(RESET)"
 	@echo "$(BOLD)$(GREEN)✓ Dev dependencies installed!$(RESET)"
 
 install-all:
@@ -221,7 +225,7 @@ else
 	@echo "Using pip: '--group' requires pip >= 25.1"
 	@pip install -e ".[gui]" --group dev --group bench
 endif
-	@$(RUN_CMD) pre-commit install 2>/dev/null || true
+	@$(RUN_CMD) pre-commit install || echo "$(YELLOW)Warning: git hooks not installed (see the error above)$(RESET)"
 	@echo "$(BOLD)$(GREEN)✓ All dependencies installed!$(RESET)"
 
 # ===================
@@ -302,6 +306,7 @@ else
 	@echo "  - Windows WSL2: Experimental (use Linux wheels)"
 	@echo "  - macOS: CPU-only (no NVIDIA GPU support)"
 	@echo "  - Windows native: CPU-only (no pre-built wheels)"
+	@exit 1
 endif
 
 # CUDA 13 installation (requires system CUDA 13.x)
@@ -352,18 +357,20 @@ ifeq ($(PLATFORM),linux)
 	@$(INSTALL_CMD) $(JAX_GPU_CUDA13_PKG)
 	@echo ""
 	@# Verify no conflicting plugin remains
-	@CONFLICT=$$($(RUN_CMD) $(PYTHON) -m pip list 2>/dev/null | grep -c "jax-cuda12-plugin"); \
-	if [ "$$CONFLICT" -gt 0 ]; then \
+	@PKGS=$$($(PIP) list) || { echo "$(RED)Error: '$(PIP) list' failed; cannot check for plugin conflicts$(RESET)"; exit 1; }; \
+	if echo "$$PKGS" | grep -q "jax-cuda12-plugin"; then \
 		echo "$(RED)Warning: cuda12 plugin still present after cuda13 install$(RESET)"; \
 		echo "  Run: $(UNINSTALL_CMD) jax-cuda12-plugin jax-cuda12-pjrt"; \
 	fi
 	@$(MAKE) gpu-check
+	@$(RUN_CMD) $(PYTHON) -c "import sys, jax; sys.exit(0 if any('cuda' in str(d).lower() for d in jax.devices()) else'Error: JAX does not see a GPU. Run: make gpu-diagnose')"
 	@echo ""
 	@echo "$(BOLD)$(GREEN)JAX GPU support installed successfully$(RESET)"
 	@echo "  Package: $(JAX_GPU_CUDA13_PKG)"
 	@echo "  Uses: System CUDA 13.x installation"
 else
 	@echo "$(RED)Error: CUDA 13 GPU acceleration only available on Linux$(RESET)"
+	@exit 1
 endif
 
 # CUDA 12 installation (requires system CUDA 12.x)
@@ -414,18 +421,20 @@ ifeq ($(PLATFORM),linux)
 	@$(INSTALL_CMD) $(JAX_GPU_CUDA12_PKG)
 	@echo ""
 	@# Verify no conflicting plugin remains
-	@CONFLICT=$$($(RUN_CMD) $(PYTHON) -m pip list 2>/dev/null | grep -c "jax-cuda13-plugin"); \
-	if [ "$$CONFLICT" -gt 0 ]; then \
+	@PKGS=$$($(PIP) list) || { echo "$(RED)Error: '$(PIP) list' failed; cannot check for plugin conflicts$(RESET)"; exit 1; }; \
+	if echo "$$PKGS" | grep -q "jax-cuda13-plugin"; then \
 		echo "$(RED)Warning: cuda13 plugin still present after cuda12 install$(RESET)"; \
 		echo "  Run: $(UNINSTALL_CMD) jax-cuda13-plugin jax-cuda13-pjrt"; \
 	fi
 	@$(MAKE) gpu-check
+	@$(RUN_CMD) $(PYTHON) -c "import sys, jax; sys.exit(0 if any('cuda' in str(d).lower() for d in jax.devices()) else'Error: JAX does not see a GPU. Run: make gpu-diagnose')"
 	@echo ""
 	@echo "$(BOLD)$(GREEN)JAX GPU support installed successfully$(RESET)"
 	@echo "  Package: $(JAX_GPU_CUDA12_PKG)"
 	@echo "  Uses: System CUDA 12.x installation"
 else
 	@echo "$(RED)Error: CUDA 12 GPU acceleration only available on Linux$(RESET)"
+	@exit 1
 endif
 
 # ===================
@@ -448,38 +457,43 @@ gpu-diagnose:
 	@echo "==============="
 	@echo ""
 	@echo "1. Installed JAX/CUDA packages:"
-	@$(RUN_CMD) $(PYTHON) -m pip list 2>/dev/null | grep -iE "^(jax|cuda)" || echo "  (none found)"
-	@echo ""
-	@echo "2. Plugin conflict check:"
-	@HAS12=$$($(RUN_CMD) $(PYTHON) -m pip list 2>/dev/null | grep -c "jax-cuda12-plugin"); \
-	HAS13=$$($(RUN_CMD) $(PYTHON) -m pip list 2>/dev/null | grep -c "jax-cuda13-plugin"); \
-	if [ "$$HAS12" -gt 0 ] && [ "$$HAS13" -gt 0 ]; then \
-		echo "  $(RED)CONFLICT: Both cuda12 and cuda13 plugins installed!$(RESET)"; \
-		echo "  Fix: make install-jax-gpu (will clean and reinstall)"; \
-	elif [ "$$HAS12" -gt 0 ] || [ "$$HAS13" -gt 0 ]; then \
-		echo "  $(GREEN)OK: Single plugin set installed$(RESET)"; \
+	@if PKGS=$$($(PIP) list); then \
+		echo "$$PKGS" | grep -iE "^(jax|cuda)" || echo "  (none found)"; \
+		echo ""; \
+		echo "2. Plugin conflict check:"; \
+		HAS12=$$(echo "$$PKGS" | grep -c "jax-cuda12-plugin"); \
+		HAS13=$$(echo "$$PKGS" | grep -c "jax-cuda13-plugin"); \
+		if [ "$$HAS12" -gt 0 ] && [ "$$HAS13" -gt 0 ]; then \
+			echo "  $(RED)CONFLICT: Both cuda12 and cuda13 plugins installed!$(RESET)"; \
+			echo "  Fix: make install-jax-gpu (will clean and reinstall)"; \
+		elif [ "$$HAS12" -gt 0 ] || [ "$$HAS13" -gt 0 ]; then \
+			echo "  $(GREEN)OK: Single plugin set installed$(RESET)"; \
+		else \
+			echo "  No CUDA plugins installed (CPU-only mode)"; \
+		fi; \
 	else \
-		echo "  No CUDA plugins installed (CPU-only mode)"; \
+		echo "  $(RED)Error: '$(PIP) list' failed; plugin conflict check skipped$(RESET)"; \
 	fi
 	@echo ""
 	@echo "3. Version match check:"
 	@$(RUN_CMD) $(PYTHON) -c "\
 import importlib.metadata as md; \
-jaxlib_v = md.version('jaxlib'); \
-print(f'  jaxlib: {jaxlib_v}'); \
-for pkg in ['jax-cuda12-plugin','jax-cuda13-plugin','jax-cuda12-pjrt','jax-cuda13-pjrt']: \
-    try: \
-        v = md.version(pkg); \
-        match = 'OK' if v == jaxlib_v else 'MISMATCH'; \
-        print(f'  {pkg}: {v} [{match}]'); \
-    except md.PackageNotFoundError: pass" 2>/dev/null || echo "  (could not check)"
+vers = {d.metadata['Name'].lower().replace('_', '-'): d.version for d in md.distributions()}; \
+jaxlib = vers.get('jaxlib'); \
+print('  jaxlib:', jaxlib or 'not installed'); \
+pkgs = ('jax-cuda12-plugin', 'jax-cuda13-plugin', 'jax-cuda12-pjrt', 'jax-cuda13-pjrt'); \
+[print('  ' + p + ': ' + vers[p] + (' [OK]' if vers[p] == jaxlib else ' [MISMATCH]')) for p in pkgs if p in vers]" || echo "  (could not check)"
 	@echo ""
 	@echo "4. System CUDA:"
 	@nvcc --version 2>/dev/null | grep "release" || echo "  nvcc not found"
 	@echo ""
 	@echo "5. GPU hardware:"
-	@nvidia-smi --query-gpu=name,compute_cap,driver_version --format=csv,noheader 2>/dev/null \
-		|| echo "  nvidia-smi not found"
+	@if command -v nvidia-smi >/dev/null; then \
+		nvidia-smi --query-gpu=name,compute_cap,driver_version --format=csv,noheader \
+			|| echo "  nvidia-smi failed (see above)"; \
+	else \
+		echo "  nvidia-smi not found"; \
+	fi
 
 # ===================
 # Environment info (comprehensive)
@@ -528,21 +542,21 @@ ifeq ($(PLATFORM),linux)
 	fi
 	@echo ""
 	@echo "  GPU Hardware:"
-	@$(PYTHON) -c "\
-import subprocess; \
-r = subprocess.run(['nvidia-smi', '--query-gpu=name,compute_cap,driver_version', '--format=csv,noheader'], \
-    capture_output=True, text=True, timeout=5); \
-if r.returncode == 0: \
-    for line in r.stdout.strip().split('\n'): \
-        parts = line.split(', '); \
-        name, sm, driver = parts[0], parts[1], parts[2]; \
-        sm_int = int(sm.replace('.', '')); \
-        cuda_support = 'CUDA 12 and 13' if sm_int >= 75 else 'CUDA 12 only' if sm_int >= 52 else 'Not supported'; \
-        print(f'    Name: {name}'); \
-        print(f'    SM version: {sm} ({cuda_support})'); \
-        print(f'    Driver: {driver}'); \
-else: \
-    print('    Not detected (nvidia-smi failed)')" 2>/dev/null || echo "    nvidia-smi not found"
+	@if ! command -v nvidia-smi >/dev/null; then \
+		echo "    nvidia-smi not found"; \
+	elif ! GPUS=$$(nvidia-smi --query-gpu=name,compute_cap,driver_version --format=csv,noheader); then \
+		echo "    Not detected (nvidia-smi failed: $$GPUS)"; \
+	else \
+		echo "$$GPUS" | while IFS=, read -r name sm driver; do \
+			sm=$${sm# }; major_minor=$${sm/./}; \
+			if [ "$$major_minor" -ge 75 ]; then support="CUDA 12 and 13"; \
+			elif [ "$$major_minor" -ge 52 ]; then support="CUDA 12 only"; \
+			else support="Not supported"; fi; \
+			echo "    Name: $$name"; \
+			echo "    SM version: $$sm ($$support)"; \
+			echo "    Driver: $${driver# }"; \
+		done; \
+	fi
 	@echo ""
 	@echo "  JAX Status:"
 	@$(RUN_CMD) $(PYTHON) -c "\
@@ -551,7 +565,7 @@ print(f'    Version: {jax.__version__}'); \
 print(f'    Backend: {jax.default_backend()}'); \
 devices = jax.devices(); \
 gpu_count = sum(1 for d in devices if 'cuda' in str(d).lower()); \
-print(f'    GPU devices: {gpu_count}')" 2>/dev/null || echo "    JAX not installed"
+print(f'    GPU devices: {gpu_count}')" || echo "    JAX check failed (see the error above)"
 else
 	@echo "  Platform: $(PLATFORM) (GPU not supported)"
 endif
@@ -695,7 +709,7 @@ publish: build validate
 	echo; \
 	if [[ $$REPLY =~ ^[Yy]$$ ]]; then \
 		echo "$(BOLD)$(BLUE)Publishing to PyPI...$(RESET)"; \
-		$(RUN_CMD) $(PYTHON) -m twine upload dist/*; \
+		$(RUN_CMD) $(PYTHON) -m twine upload dist/* && \
 		echo "$(BOLD)$(GREEN)✓ Published to PyPI!$(RESET)"; \
 	else \
 		echo "Cancelled."; \
@@ -729,53 +743,53 @@ clean-build:
 	@echo "$(BOLD)$(BLUE)Removing build artifacts...$(RESET)"
 	find . -type d -name "build" \
 		$(CLEAN_PROTECTED_PATHS) \
-		-exec rm -rf {} + 2>/dev/null || true
+		-prune -exec rm -rf {} +
 	find . -type d -name "_build" \
 		$(CLEAN_PROTECTED_PATHS) \
-		-exec rm -rf {} + 2>/dev/null || true
+		-prune -exec rm -rf {} +
 	find . -type d -name "dist" \
 		$(CLEAN_PROTECTED_PATHS) \
-		-exec rm -rf {} + 2>/dev/null || true
+		-prune -exec rm -rf {} +
 	find . -type d -name ".benchmarks" \
 		$(CLEAN_PROTECTED_PATHS) \
-		-exec rm -rf {} + 2>/dev/null || true
+		-prune -exec rm -rf {} +
 	find . -type d -name "nlsq_checkpoints" \
 		$(CLEAN_PROTECTED_PATHS) \
-		-exec rm -rf {} + 2>/dev/null || true
+		-prune -exec rm -rf {} +
 	find . -type d -name "*.egg-info" \
 		$(CLEAN_PROTECTED_PATHS) \
-		-exec rm -rf {} + 2>/dev/null || true
+		-prune -exec rm -rf {} +
 	find . -type d -name "test_checkpoints_fast_mode" \
 		$(CLEAN_PROTECTED_PATHS) \
-		-exec rm -rf {} + 2>/dev/null || true
+		-prune -exec rm -rf {} +
 
 clean-pyc:
 	@echo "$(BOLD)$(BLUE)Removing Python file artifacts...$(RESET)"
 	find . -type d -name __pycache__ \
 		$(CLEAN_PROTECTED_PATHS) \
-		-exec rm -rf {} + 2>/dev/null || true
+		-prune -exec rm -rf {} +
 	find . -type f \( -name "*.pyc" -o -name "*.pyo" -o -name "*~" \) \
 		$(CLEAN_PROTECTED_PATHS) \
-		-delete 2>/dev/null || true
+		-delete
 
 clean-test:
 	@echo "$(BOLD)$(BLUE)Removing test and coverage artifacts...$(RESET)"
 	find . -type d \( -name .pytest_cache -o -name .nlsq_cache -o -name .ruff_cache \
 		-o -name .mypy_cache -o -name htmlcov -o -name .hypothesis -o -name .coverage \) \
 		$(CLEAN_PROTECTED_PATHS) \
-		-exec rm -rf {} + 2>/dev/null || true
+		-prune -exec rm -rf {} +
 	find . -type d -name figures \
 		$(CLEAN_PROTECTED_PATHS) \
-		-exec rm -rf {} + 2>/dev/null || true
+		-prune -exec rm -rf {} +
 	find . -type d \( -name checkpoints -o -name checkpoints_example -o -name checkpoints_diagnostics \
 		-o -name benchmark_results \) \
 		$(CLEAN_PROTECTED_PATHS) \
-		-exec rm -rf {} + 2>/dev/null || true
+		-prune -exec rm -rf {} +
 	rm -rf coverage.xml coverage.json
 	find . -type f \( -name "nlsq_debug_*.log" -o -name "build*.log" -o -name "optimization.log" \) \
 		-not -path "./.venv/*" \
 		-not -path "./venv/*" \
-		-delete 2>/dev/null || true
+		-delete
 
 clean: clean-build clean-pyc clean-test
 	@echo "$(BOLD)$(GREEN)✓ Cleaned!$(RESET)"
@@ -783,10 +797,7 @@ clean: clean-build clean-pyc clean-test
 
 clean-all: clean
 	@echo "$(BOLD)$(BLUE)Performing deep clean of additional caches...$(RESET)"
-	rm -rf .tox/ 2>/dev/null || true
-	rm -rf .nox/ 2>/dev/null || true
-	rm -rf .eggs/ 2>/dev/null || true
-	rm -rf .cache/ 2>/dev/null || true
+	rm -rf .tox/ .nox/ .eggs/ .cache/
 	@echo "$(BOLD)$(GREEN)✓ Deep clean complete!$(RESET)"
 	@echo "$(BOLD)Protected directories preserved:$(RESET) .venv/, venv/, .claude/, .specify/, agent-os/"
 
@@ -797,7 +808,7 @@ clean-venv:
 	echo; \
 	if [[ $$REPLY =~ ^[Yy]$$ ]]; then \
 		echo "$(BOLD)$(BLUE)Removing virtual environment...$(RESET)"; \
-		rm -rf $(VENV) venv; \
+		rm -rf $(VENV) venv && \
 		echo "$(BOLD)$(GREEN)✓ Virtual environment removed!$(RESET)"; \
 	else \
 		echo "Cancelled."; \
@@ -822,11 +833,13 @@ info:
 	@echo ""
 	@echo "$(BOLD)$(BLUE)JAX Configuration$(RESET)"
 	@echo "=================="
-	@$(RUN_CMD) $(PYTHON) -c "import jax; print('JAX version:', jax.__version__); print('Default backend:', jax.default_backend())" 2>/dev/null || echo "JAX not installed"
+	@$(RUN_CMD) $(PYTHON) -c "import jax; print('JAX version:', jax.__version__); print('Default backend:', jax.default_backend())" || { echo "JAX check failed (see the error above)" >&2; exit 1; }
 
 version:
-	@$(RUN_CMD) $(PYTHON) -c "import $(PACKAGE_NAME); print($(PACKAGE_NAME).__version__)" 2>/dev/null || \
-		echo "$(BOLD)$(RED)Error: Package not installed. Run 'make install' first.$(RESET)"
+	@$(RUN_CMD) $(PYTHON) -c "import $(PACKAGE_NAME); print($(PACKAGE_NAME).__version__)" || { \
+		echo "$(BOLD)$(RED)Error: could not read the version (see above). If not installed, run 'make install'.$(RESET)" >&2; \
+		exit 1; \
+	}
 
 validate-install:
 	@echo "$(BOLD)$(BLUE)Validating installation...$(RESET)"
@@ -912,5 +925,8 @@ conda-build: ## Build the conda package from conda-recipe/meta.yaml
 
 conda-upload: ## Upload the built conda package to anaconda.org/imewei
 	@echo "$(BOLD)$(BLUE)Uploading conda package to anaconda.org/imewei...$(RESET)"
-	$(ANACONDA) upload --user imewei $$($(CONDA_BUILD) $(CONDA_RECIPE) --output-folder conda-bld/ --output 2>/dev/null | tail -1)
+	OUT=$$($(CONDA_BUILD) $(CONDA_RECIPE) --output-folder conda-bld/ --output) || exit 1; \
+	PKG=$$(echo "$$OUT" | tail -1); \
+	if [ -z "$$PKG" ]; then echo "$(RED)Error: conda-build reported no package path$(RESET)"; exit 1; fi; \
+	$(ANACONDA) upload --user imewei "$$PKG"
 	@echo "$(BOLD)$(GREEN)✓ Package uploaded to https://anaconda.org/imewei/nlsq$(RESET)"
