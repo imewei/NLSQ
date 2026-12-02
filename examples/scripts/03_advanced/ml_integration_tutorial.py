@@ -2,7 +2,7 @@
 Converted from ml_integration_tutorial.ipynb
 
 This script was automatically generated from a Jupyter notebook.
-Plots are saved to the figures/ directory instead of displayed inline.
+Plots are saved under examples/outputs/ instead of displayed inline.
 """
 
 # ======================================================================
@@ -65,6 +65,16 @@ from jax import jit
 
 # NLSQ imports
 from nlsq import CurveFit, __version__
+
+# Generated files go to examples/outputs/ (gitignored); `make clean-examples` removes it.
+_HERE = Path(__file__).resolve()
+EXAMPLES_DIR = next(p for p in _HERE.parents if p.name == "examples")
+OUTPUT_DIR = (
+    EXAMPLES_DIR
+    / "outputs"
+    / "artifacts"
+    / "__".join(_HERE.relative_to(EXAMPLES_DIR / "scripts").with_suffix("").parts)
+)
 
 QUICK = os.environ.get("NLSQ_EXAMPLES_QUICK") == "1"
 if QUICK:
@@ -216,7 +226,7 @@ if FLAX_AVAILABLE:
 
     plt.tight_layout()
     # Save figure to file
-    fig_dir = Path(__file__).parent / "figures" / "ml_integration_tutorial"
+    fig_dir = OUTPUT_DIR
     fig_dir.mkdir(parents=True, exist_ok=True)
     plt.savefig(fig_dir / "fig_01.png", dpi=300, bbox_inches="tight")
     plt.close()
@@ -357,7 +367,7 @@ if FLAX_AVAILABLE:
 
     plt.tight_layout()
 # Save figure to file
-fig_dir = Path(__file__).parent / "figures" / "ml_integration_tutorial"
+fig_dir = OUTPUT_DIR
 fig_dir.mkdir(parents=True, exist_ok=True)
 plt.savefig(fig_dir / "fig_02.png", dpi=300, bbox_inches="tight")
 plt.close()
@@ -472,7 +482,7 @@ plt.grid(True, alpha=0.3)
 
 plt.tight_layout()
 # Save figure to file
-fig_dir = Path(__file__).parent / "figures" / "ml_integration_tutorial"
+fig_dir = OUTPUT_DIR
 fig_dir.mkdir(parents=True, exist_ok=True)
 plt.savefig(fig_dir / "fig_03.png", dpi=300, bbox_inches="tight")
 plt.close()
@@ -556,7 +566,7 @@ plt.grid(True, alpha=0.3)
 
 plt.tight_layout()
 # Save figure to file
-fig_dir = Path(__file__).parent / "figures" / "ml_integration_tutorial"
+fig_dir = OUTPUT_DIR
 fig_dir.mkdir(parents=True, exist_ok=True)
 plt.savefig(fig_dir / "fig_04.png", dpi=300, bbox_inches="tight")
 plt.close()
@@ -676,7 +686,7 @@ plt.grid(True, alpha=0.3)
 
 plt.tight_layout()
 # Save figure to file
-fig_dir = Path(__file__).parent / "figures" / "ml_integration_tutorial"
+fig_dir = OUTPUT_DIR
 fig_dir.mkdir(parents=True, exist_ok=True)
 plt.savefig(fig_dir / "fig_05.png", dpi=300, bbox_inches="tight")
 plt.close()
@@ -840,7 +850,7 @@ if FLAX_AVAILABLE:
 
     plt.tight_layout()
 # Save figure to file
-fig_dir = Path(__file__).parent / "figures" / "ml_integration_tutorial"
+fig_dir = OUTPUT_DIR
 fig_dir.mkdir(parents=True, exist_ok=True)
 plt.savefig(fig_dir / "fig_06.png", dpi=300, bbox_inches="tight")
 plt.close()

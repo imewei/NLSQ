@@ -2,7 +2,7 @@
 Converted from nlsq_interactive_tutorial.ipynb
 
 This script was automatically generated from a Jupyter notebook.
-Plots are saved to the figures/ directory instead of displayed inline.
+Plots are saved under examples/outputs/ instead of displayed inline.
 """
 
 import os
@@ -48,6 +48,16 @@ from pathlib import Path
 # !pip install -q nlsq  # Uncomment to install in notebook environment
 # Check installation
 from nlsq import __version__
+
+# Generated files go to examples/outputs/ (gitignored); `make clean-examples` removes it.
+_HERE = Path(__file__).resolve()
+EXAMPLES_DIR = next(p for p in _HERE.parents if p.name == "examples")
+OUTPUT_DIR = (
+    EXAMPLES_DIR
+    / "outputs"
+    / "artifacts"
+    / "__".join(_HERE.relative_to(EXAMPLES_DIR / "scripts").with_suffix("").parts)
+)
 
 print(f"NLSQ version: {__version__}")
 print("✅ Installation successful!")
@@ -143,7 +153,7 @@ plt.title("Exponential Decay Data")
 plt.grid(True, alpha=0.3)
 plt.tight_layout()
 # Save figure to file
-fig_dir = Path(__file__).parent / "figures" / "nlsq_interactive_tutorial"
+fig_dir = OUTPUT_DIR
 fig_dir.mkdir(parents=True, exist_ok=True)
 plt.savefig(fig_dir / "fig_01.png", dpi=300, bbox_inches="tight")
 plt.close()
@@ -229,7 +239,7 @@ plt.grid(True, alpha=0.3)
 
 plt.tight_layout()
 # Save figure to file
-fig_dir = Path(__file__).parent / "figures" / "nlsq_interactive_tutorial"
+fig_dir = OUTPUT_DIR
 fig_dir.mkdir(parents=True, exist_ok=True)
 plt.savefig(fig_dir / "fig_02.png", dpi=300, bbox_inches="tight")
 plt.close()
@@ -324,7 +334,7 @@ plt.title(f"Gaussian Fit: μ={mu_fit:.2f}, σ={sigma_fit:.2f}")
 plt.grid(True, alpha=0.3)
 plt.tight_layout()
 # Save figure to file
-fig_dir = Path(__file__).parent / "figures" / "nlsq_interactive_tutorial"
+fig_dir = OUTPUT_DIR
 fig_dir.mkdir(parents=True, exist_ok=True)
 plt.savefig(fig_dir / "fig_03.png", dpi=300, bbox_inches="tight")
 plt.close()
@@ -363,7 +373,7 @@ plt.title(f"Sigmoid Fit: L={L_fit:.2f}, x₀={x0_fit:.2f}, k={k_fit:.2f}, b={b_f
 plt.grid(True, alpha=0.3)
 plt.tight_layout()
 # Save figure to file
-fig_dir = Path(__file__).parent / "figures" / "nlsq_interactive_tutorial"
+fig_dir = OUTPUT_DIR
 fig_dir.mkdir(parents=True, exist_ok=True)
 plt.savefig(fig_dir / "fig_04.png", dpi=300, bbox_inches="tight")
 plt.close()
@@ -419,7 +429,7 @@ ax2.grid(True, alpha=0.3)
 
 plt.tight_layout()
 # Save figure to file
-fig_dir = Path(__file__).parent / "figures" / "nlsq_interactive_tutorial"
+fig_dir = OUTPUT_DIR
 fig_dir.mkdir(parents=True, exist_ok=True)
 plt.savefig(fig_dir / "fig_05.png", dpi=300, bbox_inches="tight")
 plt.close()
@@ -460,7 +470,7 @@ plt.title("Polynomial Fit (Degree 3)")
 plt.grid(True, alpha=0.3)
 plt.tight_layout()
 # Save figure to file
-fig_dir = Path(__file__).parent / "figures" / "nlsq_interactive_tutorial"
+fig_dir = OUTPUT_DIR
 fig_dir.mkdir(parents=True, exist_ok=True)
 plt.savefig(fig_dir / "fig_06.png", dpi=300, bbox_inches="tight")
 plt.close()
@@ -527,7 +537,7 @@ plt.title("Curve Fit with Parameter Bounds")
 plt.grid(True, alpha=0.3)
 plt.tight_layout()
 # Save figure to file
-fig_dir = Path(__file__).parent / "figures" / "nlsq_interactive_tutorial"
+fig_dir = OUTPUT_DIR
 fig_dir.mkdir(parents=True, exist_ok=True)
 plt.savefig(fig_dir / "fig_07.png", dpi=300, bbox_inches="tight")
 plt.close()
@@ -652,7 +662,7 @@ if len(iteration_data) > 0:
     plt.grid(True, alpha=0.3)
     plt.tight_layout()
     # Save figure to file
-    fig_dir = Path(__file__).parent / "figures" / "nlsq_interactive_tutorial"
+    fig_dir = OUTPUT_DIR
     fig_dir.mkdir(parents=True, exist_ok=True)
     plt.savefig(fig_dir / "fig_08.png", dpi=300, bbox_inches="tight")
     plt.close()
@@ -879,7 +889,7 @@ plt.title("Robust Fitting with Huber Loss")
 plt.grid(True, alpha=0.3)
 plt.tight_layout()
 # Save figure to file
-fig_dir = Path(__file__).parent / "figures" / "nlsq_interactive_tutorial"
+fig_dir = OUTPUT_DIR
 fig_dir.mkdir(parents=True, exist_ok=True)
 plt.savefig(fig_dir / "fig_09.png", dpi=300, bbox_inches="tight")
 plt.close()
