@@ -1,6 +1,8 @@
 # Documentation Changelog
 
 ## Unreleased
+- `examples/README` and `examples/scripts/10_cli-commands/README` say where generated files go
+  (`examples/outputs/`) and how to remove them (`make clean-examples`).
 - Removed APIs: `ProfileMetrics.speedup_vs_scipy()` and `HybridStreamingConfig.warmup_lr_refinement` /
   `warmup_lr_careful` leave the API pages; `howto/migration` lists their replacements.
 - Unsourced speedup and memory-reduction figures removed from docstrings, the example scripts and notebooks,
