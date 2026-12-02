@@ -21,7 +21,7 @@ metadata:
 # ==============================================================================
 data:
   dataset_id: "polynomial_001"
-  input_file: "data/polynomial_data.npz"
+  input_file: "../../outputs/artifacts/10_cli-commands/data/polynomial_data.npz"
   format: "npz"
 
   # NPZ format: specify array keys
@@ -57,7 +57,7 @@ fitting:
 # EXPORT CONFIGURATION
 # ==============================================================================
 export:
-  results_file: "output/04_polynomial_fit_results.json"
+  results_file: "../../outputs/artifacts/10_cli-commands/04_polynomial_fit_results.json"
 
 # ==============================================================================
 # VISUALIZATION CONFIGURATION
@@ -67,7 +67,7 @@ export:
 
 visualization:
   enabled: true
-  output_dir: "output/figures"
+  output_dir: "../../outputs/artifacts/10_cli-commands/figures"
   filename_prefix: "04_polynomial"
   formats: ["png", "pdf"]
   dpi: 300

@@ -66,7 +66,7 @@ fitting:
 # EXPORT CONFIGURATION
 # ==============================================================================
 export:
-  results_file: "output/01_basic_fit_results.json"
+  results_file: "../../outputs/artifacts/10_cli-commands/01_basic_fit_results.json"
 
 # ==============================================================================
 # VISUALIZATION CONFIGURATION
@@ -76,7 +76,7 @@ export:
 
 visualization:
   enabled: true
-  output_dir: "output/figures"
+  output_dir: "../../outputs/artifacts/10_cli-commands/figures"
   filename_prefix: "01_basic_fit"
   formats: ["png", "pdf"]
   dpi: 300

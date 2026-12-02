@@ -23,7 +23,7 @@ metadata:
 # ==============================================================================
 data:
   dataset_id: "large_dataset_001"
-  input_file: "data/large_dataset.h5"
+  input_file: "../../outputs/artifacts/10_cli-commands/data/large_dataset.h5"
   format: "hdf5"
 
   # HDF5 format: specify dataset paths within the file
@@ -56,7 +56,7 @@ fitting:
 # EXPORT CONFIGURATION
 # ==============================================================================
 export:
-  results_file: "output/08_hdf5_data_results.json"
+  results_file: "../../outputs/artifacts/10_cli-commands/08_hdf5_data_results.json"
 
 # ==============================================================================
 # VISUALIZATION CONFIGURATION
@@ -66,7 +66,7 @@ export:
 
 visualization:
   enabled: true
-  output_dir: "output/figures"
+  output_dir: "../../outputs/artifacts/10_cli-commands/figures"
   filename_prefix: "08_hdf5_fit"
   formats: ["png", "pdf"]
   dpi: 300
