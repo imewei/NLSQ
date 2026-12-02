@@ -1,6 +1,8 @@
 # Documentation Changelog
 
 ## Unreleased
+- Docs audit on 8be6a68e: `sphinx -W` builds with no warnings; every `autodoc` target resolves and every name in
+  `nlsq.__all__` has an API entry. The Dec 1 build, CI and `make clean` changes affect no docs page, so none changed.
 - Removed APIs: `ProfileMetrics.speedup_vs_scipy()` and `HybridStreamingConfig.warmup_lr_refinement` /
   `warmup_lr_careful` leave the API pages; `howto/migration` lists their replacements.
 - Unsourced speedup and memory-reduction figures removed from docstrings, the example scripts and notebooks,

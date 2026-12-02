@@ -134,5 +134,5 @@ yamllint .github/workflows/
 ## Resources
 
 - [GitHub Actions Documentation](https://docs.github.com/en/actions)
-- [Workflow Syntax Reference](https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions)
+- [Workflow Syntax Reference](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax)
 - [SchemaStore](https://github.com/SchemaStore/schemastore) - Official workflow schema
