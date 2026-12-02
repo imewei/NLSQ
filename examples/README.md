@@ -64,6 +64,20 @@ jupyter notebook 01_getting_started/nlsq_quickstart.ipynb
 
 ---
 
+## 🗂️ Generated Files
+
+Running a script or notebook writes its figures, logs and other generated files under
+`examples/outputs/artifacts/<id>/`, where `<id>` is the path below `scripts/` or `notebooks/` with `/` replaced by
+`__` (for example `02_core_tutorials__nlsq_quickstart`). The CLI demos write to
+`examples/outputs/artifacts/10_cli-commands/`. `examples/outputs/` is gitignored; remove everything the examples
+generated with:
+
+```bash
+make clean-examples   # rm -rf examples/outputs
+```
+
+---
+
 ## 📚 Learning Paths
 
 ### Path 1: Complete Beginner (45 min)

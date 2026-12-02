@@ -34,12 +34,12 @@ fitting:
   max_nfev: 100
 
 export:
-  results_file: "output/batch_results_1.json"
+  results_file: "../../outputs/artifacts/10_cli-commands/batch_results_1.json"
 
 # Batch workflow visualization - compact style for batch processing
 visualization:
   enabled: true
-  output_dir: "output/figures"
+  output_dir: "../../outputs/artifacts/10_cli-commands/figures"
   filename_prefix: "batch_1"
   formats: ["png", "pdf"]
   dpi: 300

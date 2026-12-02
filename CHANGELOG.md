@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Example outputs**: the example scripts and notebooks write their figures, logs and generated data to
+  `examples/outputs/artifacts/<id>/` (`<id>` is the path below `scripts/` or `notebooks/` joined with `__`, the same
+  directory the `scripts/notebooks` runners use), not to a `figures/` folder next to each source file. The CLI demos
+  write to `examples/outputs/artifacts/10_cli-commands/`, including the generated `polynomial_data.npz` and
+  `large_dataset.h5`; their workflow YAMLs point there. `make clean-examples` removes `examples/outputs/`.
 ### Removed
 
 - **BREAKING: `HybridStreamingConfig.warmup_lr_refinement` and `warmup_lr_careful`**: the optimizer never read them.

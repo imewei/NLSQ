@@ -69,7 +69,7 @@ fitting:
 # EXPORT CONFIGURATION
 # ==============================================================================
 export:
-  results_file: "output/03_custom_model_results.json"
+  results_file: "../../outputs/artifacts/10_cli-commands/03_custom_model_results.json"
 
 # ==============================================================================
 # VISUALIZATION CONFIGURATION
@@ -79,7 +79,7 @@ export:
 
 visualization:
   enabled: true
-  output_dir: "output/figures"
+  output_dir: "../../outputs/artifacts/10_cli-commands/figures"
   filename_prefix: "03_damped_oscillator"
   formats: ["png", "pdf"]
   dpi: 300

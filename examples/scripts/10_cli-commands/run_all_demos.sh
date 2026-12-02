@@ -26,17 +26,20 @@ NC='\033[0m' # No Color
 # Change to script directory
 cd "$(dirname "$0")"
 
+# Generated files go to examples/outputs/ (gitignored); `make clean-examples` removes it.
+OUT_DIR="../../outputs/artifacts/10_cli-commands"
+
 echo -e "${BLUE}============================================================${NC}"
 echo -e "${BLUE}       NLSQ CLI COMMAND DEMONSTRATIONS${NC}"
 echo -e "${BLUE}============================================================${NC}"
 echo ""
 
 # Create output directory
-mkdir -p output
+mkdir -p "$OUT_DIR"
 
 # Sample data files (npz/h5) are gitignored; generate them on a fresh clone with
 #   python data/generate_sample_data.py
-if [ ! -f data/polynomial_data.npz ] || [ ! -f data/large_dataset.h5 ]; then
+if [ ! -f "${OUT_DIR}/data/polynomial_data.npz" ] || [ ! -f "${OUT_DIR}/data/large_dataset.h5" ]; then
     python3 data/generate_sample_data.py
 fi
 
@@ -64,15 +67,15 @@ nlsq config --help
 echo ""
 
 echo "Generating workflow template..."
-echo "Command: nlsq config --workflow -o output/generated_workflow.yaml -f"
-nlsq config --workflow -o output/generated_workflow.yaml -f
-echo -e "${GREEN}Created: output/generated_workflow.yaml${NC}"
+echo "Command: nlsq config --workflow -o ${OUT_DIR}/generated_workflow.yaml -f"
+nlsq config --workflow -o ${OUT_DIR}/generated_workflow.yaml -f
+echo -e "${GREEN}Created: ${OUT_DIR}/generated_workflow.yaml${NC}"
 echo ""
 
 echo "Generating custom model template..."
-echo "Command: nlsq config --model -o output/generated_model.py -f"
-nlsq config --model -o output/generated_model.py -f
-echo -e "${GREEN}Created: output/generated_model.py${NC}"
+echo "Command: nlsq config --model -o ${OUT_DIR}/generated_model.py -f"
+nlsq config --model -o ${OUT_DIR}/generated_model.py -f
+echo -e "${GREEN}Created: ${OUT_DIR}/generated_model.py${NC}"
 echo ""
 
 # ==============================================================================
@@ -87,7 +90,7 @@ echo "Command: nlsq fit workflows/01_basic_fit.yaml"
 echo ""
 nlsq fit workflows/01_basic_fit.yaml
 echo ""
-echo -e "${GREEN}Results saved to: output/01_basic_fit_results.json${NC}"
+echo -e "${GREEN}Results saved to: ${OUT_DIR}/01_basic_fit_results.json${NC}"
 echo ""
 
 # ==============================================================================
@@ -102,7 +105,7 @@ echo "Command: nlsq fit workflows/02_builtin_models.yaml"
 echo ""
 nlsq fit workflows/02_builtin_models.yaml
 echo ""
-echo -e "${GREEN}Results saved to: output/02_builtin_models_results.json${NC}"
+echo -e "${GREEN}Results saved to: ${OUT_DIR}/02_builtin_models_results.json${NC}"
 echo ""
 
 # ==============================================================================
@@ -117,7 +120,7 @@ echo "Command: nlsq fit workflows/03_custom_model.yaml"
 echo ""
 nlsq fit workflows/03_custom_model.yaml
 echo ""
-echo -e "${GREEN}Results saved to: output/03_custom_model_results.json${NC}"
+echo -e "${GREEN}Results saved to: ${OUT_DIR}/03_custom_model_results.json${NC}"
 echo ""
 
 # ==============================================================================
@@ -132,7 +135,7 @@ echo "Command: nlsq fit workflows/04_polynomial_fit.yaml"
 echo ""
 nlsq fit workflows/04_polynomial_fit.yaml
 echo ""
-echo -e "${GREEN}Results saved to: output/04_polynomial_fit_results.json${NC}"
+echo -e "${GREEN}Results saved to: ${OUT_DIR}/04_polynomial_fit_results.json${NC}"
 echo ""
 
 # ==============================================================================
@@ -147,7 +150,7 @@ echo "Command: nlsq fit workflows/05_weighted_fit.yaml"
 echo ""
 nlsq fit workflows/05_weighted_fit.yaml
 echo ""
-echo -e "${GREEN}Results saved to: output/05_weighted_fit_results.json${NC}"
+echo -e "${GREEN}Results saved to: ${OUT_DIR}/05_weighted_fit_results.json${NC}"
 echo ""
 
 # ==============================================================================
@@ -162,7 +165,7 @@ echo "Command: nlsq fit workflows/06_global_optimization.yaml"
 echo ""
 nlsq fit workflows/06_global_optimization.yaml
 echo ""
-echo -e "${GREEN}Results saved to: output/06_bounded_fit_results.json${NC}"
+echo -e "${GREEN}Results saved to: ${OUT_DIR}/06_bounded_fit_results.json${NC}"
 echo ""
 
 # ==============================================================================
@@ -177,7 +180,7 @@ echo "Command: nlsq fit workflows/07_2d_surface_fit.yaml"
 echo ""
 nlsq fit workflows/07_2d_surface_fit.yaml
 echo ""
-echo -e "${GREEN}Results saved to: output/07_2d_surface_fit_results.json${NC}"
+echo -e "${GREEN}Results saved to: ${OUT_DIR}/07_2d_surface_fit_results.json${NC}"
 echo ""
 
 # ==============================================================================
@@ -192,7 +195,7 @@ echo "Command: nlsq fit workflows/08_hdf5_data.yaml"
 echo ""
 nlsq fit workflows/08_hdf5_data.yaml
 echo ""
-echo -e "${GREEN}Results saved to: output/08_hdf5_data_results.json${NC}"
+echo -e "${GREEN}Results saved to: ${OUT_DIR}/08_hdf5_data_results.json${NC}"
 echo ""
 
 # ==============================================================================
@@ -217,12 +220,12 @@ echo -e "${YELLOW}Demo 12: nlsq batch - Parallel Batch Processing${NC}"
 echo -e "${YELLOW}============================================================${NC}"
 echo ""
 echo "Processing multiple datasets in parallel..."
-echo "Command: nlsq batch workflows/batch_example/*.yaml --summary output/batch_summary.json"
+echo "Command: nlsq batch workflows/batch_example/*.yaml --summary ${OUT_DIR}/batch_summary.json"
 echo ""
-nlsq batch workflows/batch_example/*.yaml --summary output/batch_summary.json
+nlsq batch workflows/batch_example/*.yaml --summary ${OUT_DIR}/batch_summary.json
 echo ""
-echo -e "${GREEN}Individual results saved to: output/batch_results_*.json${NC}"
-echo -e "${GREEN}Summary saved to: output/batch_summary.json${NC}"
+echo -e "${GREEN}Individual results saved to: ${OUT_DIR}/batch_results_*.json${NC}"
+echo -e "${GREEN}Summary saved to: ${OUT_DIR}/batch_summary.json${NC}"
 echo ""
 
 # ==============================================================================
@@ -233,11 +236,11 @@ echo -e "${YELLOW}Demo 13: Aggregating Batch Results Into One Table${NC}"
 echo -e "${YELLOW}============================================================${NC}"
 echo ""
 echo "The batch summary carries counts and failures, not fitted parameters."
-echo "Command: python aggregate_batch_results.py output --summary output/batch_summary.json --csv output/batch_parameters.csv"
+echo "Command: python aggregate_batch_results.py "${OUT_DIR}" --summary ${OUT_DIR}/batch_summary.json --csv ${OUT_DIR}/batch_parameters.csv"
 echo ""
-python aggregate_batch_results.py output --summary output/batch_summary.json --csv output/batch_parameters.csv
+python aggregate_batch_results.py "${OUT_DIR}" --summary ${OUT_DIR}/batch_summary.json --csv ${OUT_DIR}/batch_parameters.csv
 echo ""
-echo -e "${GREEN}Parameter table saved to: output/batch_parameters.csv${NC}"
+echo -e "${GREEN}Parameter table saved to: ${OUT_DIR}/batch_parameters.csv${NC}"
 echo ""
 
 # ==============================================================================
@@ -250,7 +253,7 @@ echo ""
 echo "All demonstrations completed successfully!"
 echo ""
 echo "Generated output files:"
-ls -la output/
+ls -la ${OUT_DIR}/
 echo ""
 echo "CLI Commands Demonstrated:"
 echo "  - nlsq info           : Display system information"

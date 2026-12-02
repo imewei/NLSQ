@@ -8,7 +8,8 @@ This directory contains comprehensive examples demonstrating all NLSQ command-li
 cd examples/scripts/10_cli-commands
 
 # Step 0: generate the sample data. polynomial_data.npz and large_dataset.h5
-# (workflows 04 and 08) are gitignored and only exist after this step.
+# (workflows 04 and 08) are gitignored; they are written to
+# ../../outputs/artifacts/10_cli-commands/data/ (examples/outputs/) by this step.
 python data/generate_sample_data.py
 
 ./run_all_demos.sh
@@ -16,7 +17,7 @@ python data/generate_sample_data.py
 
 The generator is seeded (`np.random.seed(42)`), so it reproduces the committed
 CSV/TXT files byte for byte. `run_all_demos.sh` runs it automatically when
-`data/polynomial_data.npz` or `data/large_dataset.h5` is missing.
+the generated `polynomial_data.npz` or `large_dataset.h5` is missing.
 
 ## Directory Structure
 
@@ -35,8 +36,7 @@ CSV/TXT files byte for byte. `run_all_demos.sh` runs it automatically when
 │   ├── reaction_kinetics.csv
 │   ├── surface_2d.txt
 │   ├── batch_data_*.csv
-│   ├── polynomial_data.npz       # generated (gitignored)
-│   └── large_dataset.h5          # generated (gitignored)
+│   └── (polynomial_data.npz, large_dataset.h5: generated into examples/outputs/, see above)
 ├── models/                   # Custom model definitions
 │   ├── physics_models.py
 │   ├── biology_models.py
@@ -55,7 +55,8 @@ CSV/TXT files byte for byte. `run_all_demos.sh` runs it automatically when
 │       ├── batch_workflow_1.yaml
 │       ├── batch_workflow_2.yaml
 │       └── batch_workflow_3.yaml
-└── output/                   # Generated results (created at runtime)
+(results, figures and generated data go to ../../outputs/artifacts/10_cli-commands/,
+ i.e. examples/outputs/; `make clean-examples` removes it)
 ```
 
 ## CLI Commands
@@ -129,8 +130,8 @@ Collect the per-workflow result files a batch run produced into a single
 parameter table, optionally as CSV.
 
 ```bash
-nlsq batch workflows/batch_example/*.yaml --summary output/batch_summary.json
-python aggregate_batch_results.py output --summary output/batch_summary.json --csv output/batch_parameters.csv
+nlsq batch workflows/batch_example/*.yaml --summary ../../outputs/artifacts/10_cli-commands/batch_summary.json
+python aggregate_batch_results.py ../../outputs/artifacts/10_cli-commands --summary ../../outputs/artifacts/10_cli-commands/batch_summary.json --csv ../../outputs/artifacts/10_cli-commands/batch_parameters.csv
 ```
 
 ```text
@@ -356,8 +357,8 @@ model:
 Process multiple datasets with shared configuration:
 
 ```bash
-nlsq batch workflows/batch_example/*.yaml --summary output/batch_summary.json
-python aggregate_batch_results.py output --summary output/batch_summary.json
+nlsq batch workflows/batch_example/*.yaml --summary ../../outputs/artifacts/10_cli-commands/batch_summary.json
+python aggregate_batch_results.py ../../outputs/artifacts/10_cli-commands --summary ../../outputs/artifacts/10_cli-commands/batch_summary.json
 ```
 
 Workflows run in parallel on a thread pool (not processes - JAX is not

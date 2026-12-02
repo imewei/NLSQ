@@ -23,6 +23,16 @@ import numpy as np
 
 from nlsq import fit
 
+# Generated files go to examples/outputs/ (gitignored); `make clean-examples` removes it.
+_HERE = Path(__file__).resolve()
+EXAMPLES_DIR = next(p for p in _HERE.parents if p.name == "examples")
+OUTPUT_DIR = (
+    EXAMPLES_DIR
+    / "outputs"
+    / "artifacts"
+    / "__".join(_HERE.relative_to(EXAMPLES_DIR / "scripts").with_suffix("").parts)
+)
+
 QUICK = os.environ.get("NLSQ_EXAMPLES_QUICK") == "1"
 MAX_SAMPLES = int(os.environ.get("NLSQ_EXAMPLES_MAX_SAMPLES", "300000"))
 
@@ -31,7 +41,7 @@ def cap_samples(n: int) -> int:
     return min(n, MAX_SAMPLES) if QUICK else n
 
 
-FIG_DIR = Path(__file__).parent / "figures"
+FIG_DIR = OUTPUT_DIR
 FIG_DIR.mkdir(parents=True, exist_ok=True)
 
 

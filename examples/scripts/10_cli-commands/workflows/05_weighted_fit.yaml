@@ -67,7 +67,7 @@ fitting:
 # EXPORT CONFIGURATION
 # ==============================================================================
 export:
-  results_file: "output/05_weighted_fit_results.json"
+  results_file: "../../outputs/artifacts/10_cli-commands/05_weighted_fit_results.json"
 
 # ==============================================================================
 # VISUALIZATION CONFIGURATION
@@ -77,7 +77,7 @@ export:
 
 visualization:
   enabled: true
-  output_dir: "output/figures"
+  output_dir: "../../outputs/artifacts/10_cli-commands/figures"
   filename_prefix: "05_enzyme_kinetics"
   formats: ["png", "pdf"]
   dpi: 150                        # Lower DPI for slides

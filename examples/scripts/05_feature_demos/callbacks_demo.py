@@ -2,7 +2,7 @@
 Converted from callbacks_demo.ipynb
 
 This script was automatically generated from a Jupyter notebook.
-Plots are saved to the figures/ directory instead of displayed inline.
+Plots are saved under examples/outputs/ instead of displayed inline.
 """
 
 
@@ -28,8 +28,18 @@ from nlsq.callbacks import (
     ProgressBar,
 )
 
+# Generated files go to examples/outputs/ (gitignored); `make clean-examples` removes it.
+_HERE = Path(__file__).resolve()
+EXAMPLES_DIR = next(p for p in _HERE.parents if p.name == "examples")
+OUTPUT_DIR = (
+    EXAMPLES_DIR
+    / "outputs"
+    / "artifacts"
+    / "__".join(_HERE.relative_to(EXAMPLES_DIR / "scripts").with_suffix("").parts)
+)
+
 # Log files go next to the other generated outputs, not into the current directory
-OUT_DIR = Path(__file__).parent / "figures" / "callbacks_demo"
+OUT_DIR = OUTPUT_DIR
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
 

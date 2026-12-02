@@ -29,6 +29,16 @@ import numpy as np
 
 from nlsq import fit
 
+# Generated files go to examples/outputs/ (gitignored); `make clean-examples` removes it.
+_HERE = Path(__file__).resolve()
+EXAMPLES_DIR = next(p for p in _HERE.parents if p.name == "examples")
+OUTPUT_DIR = (
+    EXAMPLES_DIR
+    / "outputs"
+    / "artifacts"
+    / "__".join(_HERE.relative_to(EXAMPLES_DIR / "scripts").with_suffix("").parts)
+)
+
 QUICK = os.environ.get("NLSQ_EXAMPLES_QUICK") == "1"
 FIT_KWARGS = {"max_nfev": 200} if QUICK else {}
 
@@ -657,7 +667,7 @@ ax9.set_title("fit() API Comparison", fontsize=12, fontweight="bold")
 
 plt.tight_layout()
 # Save figure to file
-fig_dir = Path(__file__).parent / "figures" / "titration_curves"
+fig_dir = OUTPUT_DIR
 fig_dir.mkdir(parents=True, exist_ok=True)
 plt.savefig(fig_dir / "fig_01.png", dpi=300, bbox_inches="tight")
 plt.close()

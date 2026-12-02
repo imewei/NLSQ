@@ -2,7 +2,7 @@
 Converted from radioactive_decay.ipynb
 
 This script was automatically generated from a Jupyter notebook.
-Plots are saved to the figures/ directory instead of displayed inline.
+Plots are saved under examples/outputs/ instead of displayed inline.
 """
 
 from pathlib import Path
@@ -30,6 +30,16 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from nlsq import curve_fit
+
+# Generated files go to examples/outputs/ (gitignored); `make clean-examples` removes it.
+_HERE = Path(__file__).resolve()
+EXAMPLES_DIR = next(p for p in _HERE.parents if p.name == "examples")
+OUTPUT_DIR = (
+    EXAMPLES_DIR
+    / "outputs"
+    / "artifacts"
+    / "__".join(_HERE.relative_to(EXAMPLES_DIR / "scripts").with_suffix("").parts)
+)
 
 # Set random seed for reproducibility
 np.random.seed(42)
@@ -249,7 +259,7 @@ ax4.grid(True, alpha=0.3)
 plt.tight_layout()
 plt.tight_layout()
 # Save figure to file
-fig_dir = Path(__file__).parent / "figures" / "radioactive_decay"
+fig_dir = OUTPUT_DIR
 fig_dir.mkdir(parents=True, exist_ok=True)
 plt.savefig(fig_dir / "fig_01.png", dpi=300, bbox_inches="tight")
 print(f"\n✅ Plot saved as {fig_dir / 'fig_01.png'}")

@@ -109,7 +109,6 @@ def test_notebook_executes(notebook_path: Path, tmp_path: Path):
         # Copy notebook to temp directory for isolated execution
         local_nb = tmp_path / notebook_path.relative_to(REPO_ROOT)
         local_nb.parent.mkdir(parents=True, exist_ok=True)
-        (local_nb.parent / "figures").mkdir(parents=True, exist_ok=True)
         shutil.copy2(notebook_path, local_nb)
 
         nb = nbformat.read(local_nb, as_version=4)

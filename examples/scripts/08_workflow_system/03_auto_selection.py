@@ -26,7 +26,17 @@ from nlsq.core.workflow import MemoryBudget, MemoryBudgetSelector
 from nlsq.global_optimization.method_selector import MethodSelector
 from nlsq.streaming.large_dataset import MemoryEstimator
 
-FIG_DIR = Path(__file__).parent / "figures"
+# Generated files go to examples/outputs/ (gitignored); `make clean-examples` removes it.
+_HERE = Path(__file__).resolve()
+EXAMPLES_DIR = next(p for p in _HERE.parents if p.name == "examples")
+OUTPUT_DIR = (
+    EXAMPLES_DIR
+    / "outputs"
+    / "artifacts"
+    / "__".join(_HERE.relative_to(EXAMPLES_DIR / "scripts").with_suffix("").parts)
+)
+
+FIG_DIR = OUTPUT_DIR
 FIG_DIR.mkdir(parents=True, exist_ok=True)
 
 

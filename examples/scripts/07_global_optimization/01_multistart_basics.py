@@ -24,7 +24,17 @@ import numpy as np
 from nlsq import fit
 from nlsq.global_optimization import latin_hypercube_sample, scale_samples_to_bounds
 
-FIG_DIR = Path(__file__).parent / "figures"
+# Generated files go to examples/outputs/ (gitignored); `make clean-examples` removes it.
+_HERE = Path(__file__).resolve()
+EXAMPLES_DIR = next(p for p in _HERE.parents if p.name == "examples")
+OUTPUT_DIR = (
+    EXAMPLES_DIR
+    / "outputs"
+    / "artifacts"
+    / "__".join(_HERE.relative_to(EXAMPLES_DIR / "scripts").with_suffix("").parts)
+)
+
+FIG_DIR = OUTPUT_DIR
 FIG_DIR.mkdir(parents=True, exist_ok=True)
 
 

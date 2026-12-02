@@ -16,8 +16,13 @@ import numpy as np
 # Set random seed for reproducibility
 np.random.seed(42)
 
-# Output directory
+# Output directory (committed fixtures: csv/txt)
 OUTPUT_DIR = Path(__file__).parent
+
+# The .npz/.h5 files are generated and gitignored, so they go to examples/outputs/
+# (removed by `make clean-examples`) instead of next to the tracked fixtures.
+EXAMPLES_DIR = next(p for p in Path(__file__).resolve().parents if p.name == "examples")
+GENERATED_DIR = EXAMPLES_DIR / "outputs" / "artifacts" / "10_cli-commands" / "data"
 
 
 def damped_oscillator(t, A0, gamma, omega, phi):
@@ -153,8 +158,9 @@ def main():
     y_measured = y_true + noise
     sigma = 0.05 * np.ones_like(x)
 
+    GENERATED_DIR.mkdir(parents=True, exist_ok=True)
     np.savez(
-        OUTPUT_DIR / "polynomial_data.npz",
+        GENERATED_DIR / "polynomial_data.npz",
         x=x,
         y=y_measured,
         sigma=sigma,
@@ -201,7 +207,8 @@ def main():
     y_measured = y_true + noise
     sigma = 0.2 * np.ones_like(x)
 
-    with h5py.File(OUTPUT_DIR / "large_dataset.h5", "w") as f:
+    GENERATED_DIR.mkdir(parents=True, exist_ok=True)
+    with h5py.File(GENERATED_DIR / "large_dataset.h5", "w") as f:
         data_group = f.create_group("data")
         data_group.create_dataset("x", data=x)
         data_group.create_dataset("y", data=y_measured)
@@ -246,9 +253,9 @@ def main():
         print(f"  - {f.name}")
     for f in sorted(OUTPUT_DIR.glob("*.txt")):
         print(f"  - {f.name}")
-    for f in sorted(OUTPUT_DIR.glob("*.npz")):
+    for f in sorted(GENERATED_DIR.glob("*.npz")):
         print(f"  - {f.name}")
-    for f in sorted(OUTPUT_DIR.glob("*.h5")):
+    for f in sorted(GENERATED_DIR.glob("*.h5")):
         print(f"  - {f.name}")
 
 

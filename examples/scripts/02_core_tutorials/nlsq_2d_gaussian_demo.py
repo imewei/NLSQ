@@ -2,7 +2,7 @@
 Converted from nlsq_2d_gaussian_demo.ipynb
 
 This script was automatically generated from a Jupyter notebook.
-Plots are saved to the figures/ directory instead of displayed inline.
+Plots are saved under examples/outputs/ instead of displayed inline.
 """
 
 # ======================================================================
@@ -29,6 +29,16 @@ Plots are saved to the figures/ directory instead of displayed inline.
 import os
 import sys
 from pathlib import Path
+
+# Generated files go to examples/outputs/ (gitignored); `make clean-examples` removes it.
+_HERE = Path(__file__).resolve()
+EXAMPLES_DIR = next(p for p in _HERE.parents if p.name == "examples")
+OUTPUT_DIR = (
+    EXAMPLES_DIR
+    / "outputs"
+    / "artifacts"
+    / "__".join(_HERE.relative_to(EXAMPLES_DIR / "scripts").with_suffix("").parts)
+)
 
 # Check Python version
 print(f"✅ Python {sys.version_info.major}.{sys.version_info.minor} meets requirements")
@@ -215,7 +225,7 @@ plt.xlabel("X")
 plt.ylabel("Y")
 plt.tight_layout()
 # Save figure to file
-fig_dir = Path(__file__).parent / "figures" / "nlsq_2d_gaussian_demo"
+fig_dir = OUTPUT_DIR
 fig_dir.mkdir(parents=True, exist_ok=True)
 plt.savefig(fig_dir / "fig_01.png", dpi=300, bbox_inches="tight")
 plt.close()
@@ -523,7 +533,7 @@ if any(r["success"] for r in large_results):
 
         plt.tight_layout()
         # Save figure to file
-        fig_dir = Path(__file__).parent / "figures" / "nlsq_2d_gaussian_demo"
+        fig_dir = OUTPUT_DIR
         fig_dir.mkdir(parents=True, exist_ok=True)
         plt.savefig(fig_dir / "fig_02.png", dpi=300, bbox_inches="tight")
         plt.close()
@@ -616,7 +626,7 @@ if all_results and len(times) > 1:
 
     plt.tight_layout()
     # Save figure to file
-    fig_dir = Path(__file__).parent / "figures" / "nlsq_2d_gaussian_demo"
+    fig_dir = OUTPUT_DIR
     fig_dir.mkdir(parents=True, exist_ok=True)
     plt.savefig(fig_dir / "fig_03.png", dpi=300, bbox_inches="tight")
     plt.close()

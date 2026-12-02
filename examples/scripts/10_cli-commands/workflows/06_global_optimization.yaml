@@ -34,11 +34,11 @@ fitting:
   max_nfev: 300
 
 export:
-  results_file: output/06_bounded_fit_results.json
+  results_file: ../../outputs/artifacts/10_cli-commands/06_bounded_fit_results.json
 
 visualization:
   enabled: true
-  output_dir: output/figures
+  output_dir: ../../outputs/artifacts/10_cli-commands/figures
   filename_prefix: 06_bounded_fit
   formats: [png, pdf]
   style: publication

@@ -74,7 +74,7 @@ fitting:
 # EXPORT CONFIGURATION
 # ==============================================================================
 export:
-  results_file: "output/07_2d_surface_fit_results.json"
+  results_file: "../../outputs/artifacts/10_cli-commands/07_2d_surface_fit_results.json"
 
 # ==============================================================================
 # VISUALIZATION CONFIGURATION
@@ -85,7 +85,7 @@ export:
 
 visualization:
   enabled: false
-  output_dir: "output/figures"
+  output_dir: "../../outputs/artifacts/10_cli-commands/figures"
   filename_prefix: "07_2d_surface"
   formats: ["png", "pdf"]
   dpi: 300
