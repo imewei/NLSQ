@@ -33,7 +33,7 @@ Expected output:
 
 .. code-block:: text
 
-   NLSQ version: 0.8.1
+   NLSQ version: 0.8.2
    Device: cpu  # or 'gpu' if GPU is available
 
 GPU Support (Optional)

@@ -31,7 +31,7 @@ For bugs or feature requests:
 .. code-block:: text
 
    **Environment:**
-   - NLSQ version: 0.8.1
+   - NLSQ version: 0.8.2
    - Python: 3.12.0
    - OS: Ubuntu 22.04
    - JAX backend: gpu
