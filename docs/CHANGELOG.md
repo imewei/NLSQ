@@ -1,6 +1,8 @@
 # Documentation Changelog
 
 ## Unreleased
+- Docs audit on 8be6a68e: `sphinx -W` builds with no warnings; every `autodoc` target resolves and every name in
+  `nlsq.__all__` has an API entry. The Dec 1 build, CI and `make clean` changes affect no docs page, so none changed.
 - `examples/README` and `examples/scripts/10_cli-commands/README` say where generated files go
   (`examples/outputs/`) and how to remove them (`make clean-examples`).
 - Removed APIs: `ProfileMetrics.speedup_vs_scipy()` and `HybridStreamingConfig.warmup_lr_refinement` /
