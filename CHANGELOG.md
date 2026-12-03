@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-02
+
 ### Changed
 - **Example outputs**: the example scripts and notebooks write their figures, logs and generated data to
   `examples/outputs/artifacts/<id>/` (`<id>` is the path below `scripts/` or `notebooks/` joined with `__`, the same

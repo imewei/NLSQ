@@ -301,7 +301,7 @@ Deprecation Timeline
 | ``result['x']`` syntax    | v0.5.0      | v0.6.0 (removed) | ``result.x``      |
 +---------------------------+-------------+------------------+-------------------+
 
-Also removed after v0.8.1, with no release that warned first:
+Also removed in v0.8.2, with no release that warned first:
 
 - ``HybridStreamingConfig.warmup_lr_refinement`` and ``warmup_lr_careful``: the
   optimizer never read them, so deleting the argument keeps the same fits. The

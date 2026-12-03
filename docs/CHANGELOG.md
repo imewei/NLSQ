@@ -1,6 +1,9 @@
 # Documentation Changelog
 
 ## Unreleased
+
+## v0.8.2 (2026-12-02)
+- Version strings in the CLI, installation and getting-help samples read 0.8.2.
 - Docs audit on 8be6a68e: `sphinx -W` builds with no warnings; every `autodoc` target resolves and every name in
   `nlsq.__all__` has an API entry. The Dec 1 build, CI and `make clean` changes affect no docs page, so none changed.
 - `examples/README` and `examples/scripts/10_cli-commands/README` say where generated files go

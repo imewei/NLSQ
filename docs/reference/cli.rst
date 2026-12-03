@@ -142,7 +142,7 @@ JAX backend, GPU info, and available builtin models.
    NLSQ System Information
    ============================================================
 
-   NLSQ Version: 0.8.1
+   NLSQ Version: 0.8.2
 
    Python Version: 3.12.0 (main, ...)
 

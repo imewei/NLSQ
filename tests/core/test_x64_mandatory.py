@@ -251,7 +251,8 @@ def test_float32_round_off_is_not_read_as_signal():
     residuals = np.ones(100, np.float32)
     residuals[0] += np.spacing(np.float32(1))  # one unit in the last place
     assert not guard.check_residuals(jnp.asarray(residuals))[1]
-    assert guard.check_residuals(jnp.asarray(residuals, jnp.float64))[1]
+    with pytest.warns(UserWarning, match="outliers in residuals"):
+        assert guard.check_residuals(jnp.asarray(residuals, jnp.float64))[1]
 
 
 def test_local_jax_override_is_refused():
