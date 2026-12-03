@@ -203,7 +203,7 @@ See the [GUI User Guide](https://nlsq.readthedocs.io/en/latest/gui/index.html) f
 
 ## Architecture
 
-NLSQ is organized into well-separated layers (~83,400 lines):
+NLSQ is organized into well-separated layers (~84,700 non-blank lines):
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐

@@ -1,6 +1,7 @@
 # Documentation Changelog
 
 ## Unreleased
+- `README` Architecture: the size line reads ~84,700 non-blank lines (was ~83,400); the diagram was checked against the code and matches.
 
 ## v0.8.2 (2026-12-02)
 - Version strings in the CLI, installation and getting-help samples read 0.8.2.
