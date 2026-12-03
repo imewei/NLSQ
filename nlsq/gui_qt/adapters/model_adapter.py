@@ -601,7 +601,9 @@ def _execute_code_safely(code: str, namespace: dict[str, Any]) -> None:
     try:
         # Intentional: runs the exact string the caller already validated.
         with x64_restored():  # user code
-            exec(compile(code, "<custom_model>", "exec"), module.__dict__)  # nosec B102
+            exec(  # nosec B102
+                compile(code, "<custom_model>", "exec"), module.__dict__
+            )
 
         # Copy module contents to namespace
         for name in dir(module):
