@@ -6,8 +6,8 @@ package:
   version: {{ version }}
 
 source:
-  url: https://files.pythonhosted.org/packages/01/70/a670cd0cf901fc8670850daa0efdefb0f5320f2d03c7543c4ca957dfa988/nlsq-{{ version }}.tar.gz
-  sha256: 1a8805b06bd12b56f3714da88f3b76a4f4ebcc500278bbb796ea1ddfc35d5a11
+  url: https://files.pythonhosted.org/packages/25/ef/db169fd58743649d4f56c5096d388e927bd829048a323d9a4bc1f221dbb7/nlsq-{{ version }}.tar.gz
+  sha256: aed095a72329360cc3c328ca6cbaf60e0976b534f3c49b0fb5296c3ca78b721b
 
 build:
   number: 0
