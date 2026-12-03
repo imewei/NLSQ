@@ -1,6 +1,7 @@
 # Documentation Changelog
 
 ## Unreleased
+- `developer/architecture` links three standalone diagrams (light and dark HTML, plus PNG exports) in `_static/`: `nlsq-architecture-overview`, `nlsq-curve-fit-pipeline`, `nlsq-large-dataset-routing`. The links are HTML-only, so the PDF is unchanged.
 - `README` Architecture: the size line reads ~84,700 non-blank lines (was ~83,400); the diagram was checked against the code and matches.
 
 ## v0.8.2 (2026-12-02)

@@ -58,6 +58,10 @@ Architectural Layers
 The following diagram illustrates the layered architecture of NLSQ. Large-data routing is
 described in :ref:`large-dataset-routing`.
 
+.. only:: html
+
+   Standalone diagram: `NLSQ system architecture <../_static/nlsq-architecture-overview.html>`__ (`dark <../_static/nlsq-architecture-overview-dark.html>`__, `PNG <../_static/nlsq-architecture-overview.png>`__, `dark PNG <../_static/nlsq-architecture-overview-dark.png>`__).
+
 .. code-block:: text
 
    ┌──────────────────────────────────────────────────────────────────────────────┐
@@ -123,6 +127,10 @@ described in :ref:`large-dataset-routing`.
 
 Core Optimization Pipeline
 --------------------------
+
+.. only:: html
+
+   Standalone diagram: `How curve_fit() reaches a result <../_static/nlsq-curve-fit-pipeline.html>`__ (`dark <../_static/nlsq-curve-fit-pipeline-dark.html>`__, `PNG <../_static/nlsq-curve-fit-pipeline.png>`__, `dark PNG <../_static/nlsq-curve-fit-pipeline-dark.png>`__).
 
 Class Hierarchy
 ~~~~~~~~~~~~~~~
@@ -268,6 +276,10 @@ Strategy Specs and Builder
 
 ``curve_fit_large`` Routing
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. only:: html
+
+   Standalone diagram: `How curve_fit_large() picks an engine <../_static/nlsq-large-dataset-routing.html>`__ (`dark <../_static/nlsq-large-dataset-routing-dark.html>`__, `PNG <../_static/nlsq-large-dataset-routing.png>`__, `dark PNG <../_static/nlsq-large-dataset-routing-dark.png>`__).
 
 - ``Auto`` (the default) resolves on the number of points: ``InMemory`` below
   ``size_threshold`` (default 1,000,000), ``Exact`` at or above it.
