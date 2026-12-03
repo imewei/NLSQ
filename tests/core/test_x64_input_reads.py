@@ -100,14 +100,19 @@ def _rest(v, *named):
 
 
 def _call(fn, v, **extra):
-    return fn(
-        line,
-        v["xdata"],
-        v["ydata"],
-        bounds=_bounds(v),
-        **_rest(v, "xdata", "ydata"),
-        **extra,
-    )
+    with warnings.catch_warnings():
+        # data_mask is a documented reason for curve_fit_large to leave exact streaming
+        warnings.filterwarnings(
+            "ignore", message="curve_fit_large: exact streaming not used"
+        )
+        return fn(
+            line,
+            v["xdata"],
+            v["ydata"],
+            bounds=_bounds(v),
+            **_rest(v, "xdata", "ydata"),
+            **extra,
+        )
 
 
 # one short run: these tests check dtypes and reads, not the search
