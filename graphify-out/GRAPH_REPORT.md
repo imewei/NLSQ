@@ -1,9 +1,7 @@
-# Graph Report - NLSQ  (2026-12-01)
+# Graph Report - NLSQ  (2026-12-02)
 
 ## Corpus Check
-- 807 files · ~1,059,515 words
-- Verdict: corpus is large enough that graph structure adds value.
-- Unclassified: 80 file(s) not represented in the graph (top: .ipynb 55, .csv 11, .npz 4)
+- cluster-only mode — file stats not available
 
 ## Summary
 - 27061 nodes · 60919 edges · 775 communities (591 shown, 184 thin omitted)
@@ -22,7 +20,7 @@
 - DiagnosticsConfig
 - HybridStreamingConfig
 - test_x64_mandatory.py
-- trf.py
+- common_jax.py
 - SafeSerializationError
 - ExportPage
 - safe_dumps
@@ -31,22 +29,22 @@
 - IdentifiabilityAnalyzer
 - validate_model
 - ParameterSensitivityAnalyzer
-- typing
-- curve_fit
+- ThemeConfig
+- test_f1_review_2026_11_18.py
 - model
 - warnings
-- exponential_decay
-- test_review_2026_11_18_r2_f6_stability.py
+- curve_fit_large
+- NumericalStabilityGuard
 - MemoryEstimator
-- profiler_visualization.py
+- ProfilerVisualization
 - ModelRegistry
 - SessionState
-- NumericalStabilityGuard
+- .check_and_fix_jacobian
 - test_workflow_presets.py
 - MemoryBudgetSelector
 - FallbackStrategy
 - jax_numpy
-- test_warmup_defense_layers.py
+- ._clip_update_norm
 - test_memory_limit_wiring.py
 - batch_fitting_optimistix.py
 - DangerousPatternVisitor
@@ -61,7 +59,7 @@
 - OptimizationRecovery
 - test_review_2026_11_26_b4_hybrid.py
 - .fit
-- test_checkpoint.py
+- HPCCheckpointManager
 - linear_model
 - TrustRegionReflective
 - core/test_f1_round2_2026_11_18.py
@@ -70,13 +68,13 @@
 - exact_lm_fit
 - minpack.py
 - test_hybrid_config.py
-- ThemeManager
+- test_review_2026_11_16_gui_r1.py
 - test_review_2026_11_18_f8_gui_pages.py
 - PhaseOrchestrator
 - test_review_2026_11_18_r2_f6_utils.py
 - test_large_fit_legacy_shim.py
 - _record
-- TestChunkingStrategy
+- .predict_memory_requirement
 - .get_loss_function
 - WorkflowRunner
 - AutosaveManager
@@ -87,7 +85,7 @@
 - TestBackwardCompatibility
 - LossFunctionsJIT
 - get_memory_manager
-- test_review_2026_11_18_r2_f7.py
+- data_adapter.py
 - TestFallbackIntegration
 - ParameterNormalizer
 - test_phases.py
@@ -106,23 +104,23 @@
 - ._create_warmup_loss_fn
 - hybrid_config.py
 - CurveFitResult
-- GlobalOptimizationConfig
+- MultiStartOrchestrator
 - AdjustTolerancesStrategy
 - ModelSelectionPage
-- setup_logging
+- errors.py
 - linear
 - NLSQLogger
+- Exact
 - large_fit.py
-- build_large_strategy
 - test_x64_input_reads.py
 - OptimizeResult
 - test_benchmark_memory.py
-- TestValidateCurveFitInputs
+- .validate_curve_fit_inputs
 - test_review_2026_11_16_diagnostics_r1.py
 - AlgorithmSelector
 - test_core_c_review_2026_11_15.py
 - test_core_d_review_2026_11_15.py
-- check_problem_stability
+- guard.py
 - .validate_least_squares_inputs
 - test_review_2026_11_18_r2_f3_hybrid.py
 - ProfileMetrics
@@ -135,7 +133,7 @@
 - test_review_2026_11_18r2_f8_gui_pages.py
 - gc
 - 3-Workflow System (auto/auto_global/hpc)
-- test_main_paths.py
+- fit.py
 - MatplotlibInlineTransformer
 - test_compare_adapters.py
 - ChunkBufferPool
@@ -148,16 +146,16 @@
 - NotebookCell
 - transform_to_bounds
 - BIPOPRestarter
-- test_unified_cache_additional.py
+- TestNumericalStabilityGuardSafeMath
 - benchmark_us1.py
 - common_scipy.py
 - test_adaptive_hybrid_round2_fixes.py
-- ParameterSensitivityReport
+- TestParameterSensitivityReport
 - test_prepare_problem_characterization.py
 - .allocate_array
 - advanced_features_demo.py
 - fun
-- test_review_2026_11_26_b7_utils.py
+- OptimizationError
 - _assert_state_change_misses
 - model
 - test_large_dataset.py
@@ -167,21 +165,21 @@
 - trf_jit.py
 - test_cg_solver.py
 - streaming/test_validators.py
-- TestChunkingAccuracy
+- TestEndToEndValidation
 - GaussNewtonPhase
 - test_host_device_transfers.py
 - TestTRFBasic
-- test_gui_fixes_round8.py
+- AppState
 - IterationLogger
 - test_narrow_callback_outputs.py
-- curve_fit_large
+- test_exact_lm_dispatch.py
 - tests/conftest.py
 - validate_multistart_config
 - DefenseLayerTelemetry
 - test_readme_examples.py
 - test_exact_lm_kernel_cache.py
 - TestIntegration
-- require_x64
+- exact_lm.py
 - JAX Patterns (tutorial)
 - test_review_2026_11_15_precision_r1.py
 - CLI Reference
@@ -191,18 +189,18 @@
 - CheckpointManager
 - test_review_2026_11_26_b3_exact.py
 - test_large_fit.py
-- Recorder
+- clear_wrapper_cache
 - phases/checkpoint.py
 - .curve_fit
-- PerformanceMetrics
+- profile_optimization
 - ._validate_and_convert_arrays
 - test_covariance.py
 - test_review_2026_11_04_swm.py
-- regenerate_notebooks.py
+- re
 - ConfigValidationError
 - test_review_2026_11_16_global_r1.py
 - ClusterInfo
-- GPU Setup (tutorial)
+- Common Issues (troubleshooting)
 - shutil
 - TestComprehensiveCoverage
 - nlsq/global_optimization/__init__.py
@@ -226,11 +224,11 @@
 - TestSecurityValidation
 - test_hybrid_prepare_problem.py
 - TestInitModule
-- test_phase2_memory_validation_optimizations.py
+- ._validate_model_function
 - test_common_jax.py
 - validate_group_variance_config
 - test_cmaes_integration.py
-- AllowlistVisitor
+- .visit_ImportFrom
 - Any
 - fitting
 - call_user_callback
@@ -240,7 +238,7 @@
 - GlobalOptimizationConfig
 - test_review_2026_11_16_root_r2_codex.py
 - TestJAXConfig
-- model_adapter.py
+- adapters/__init__.py
 - normal_condition
 - estimate_p0_for_pattern
 - TestTargetCoverage
@@ -248,13 +246,13 @@
 - test_sparse_activation.py
 - test_multistart_integration.py
 - linear
-- nlsq.profiling API page
+- curve_fit function (main user-facing API)
 - TRFConfig
 - auto_global workflow (global optimization, bounds required)
 - test_conditioning_helpers.py
 - test_review_2026_11_26_b6_stability.py
 - _hits_bound
-- AllowlistVisitor
+- Any
 - replace_plt_show
 - test_exact_cov_accuracy.py
 - CMAESConfig
@@ -265,13 +263,13 @@
 - test_svd_fallback_fast.py
 - Materials Science Applications (how-to)
 - validate_warmup_config
-- auto_select_algorithm
+- .analyze_problem
 - test_optimize.py
 - .wrap_jac
 - test_review_2026_11_04c_chunked_fixes.py
-- PythonHighlighter
+- model
 - infer_bounds
-- clear_wrapper_cache
+- _fit
 - TestMemoryManagerBasic
 - ._validate_bounds
 - ._validate_finite_values
@@ -284,7 +282,7 @@
 - NullProfiler
 - BoundsContext
 - large_dataset_demo.py
-- fit_large_dataset
+- estimate_memory_requirements
 - test_r4_validation.py
 - test_cmaes_review_2026_11_07.py
 - test_compare_runner.py
@@ -292,7 +290,7 @@
 - detect_function_pattern
 - TestCurveFitApiRegressions
 - test_r2_caching_fixes.py
-- validate_lbfgs_config
+- ._analyze_data
 - .get_or_compile
 - test_adaptive_hybrid_integration.py
 - test_exact_lm_prototype.py
@@ -327,14 +325,14 @@
 - nlsq.large_dataset docs page
 - estimate_initial_parameters
 - Core API Reference
-- pathlib
+- nlsq/__init__.py
 - custom_model_template.py
 - ModelHealthIssue
 - workflow_config_template.yaml
 - TestMakeStrictlyFeasibleJax
 - _Scaled
 - test_review_2026_11_26_b8_cli.py
-- test_device.py
+- TestAcceleratorDeviceDetection
 - model
 - TestCMAESOptimizerEdgeCases
 - test_review_2026_11_26_b1_fit.py
@@ -348,9 +346,9 @@
 - CMAESOptimizer
 - presets.py
 - types
-- TestRefactoringValidation
+- test_trf_refactoring_validation.py
 - importlib
-- test_sprint3_coverage.py
+- test_review_2026_11_18_f2_core.py
 - test_curvefit_golden_master.py
 - test_trf_internal_helpers.py
 - Any
@@ -358,7 +356,7 @@
 - AdaptiveHybridStreamingOptimizer
 - AddParameterBoundsStrategy
 - TestSparseJacobianNumericalEquivalence
-- adaptive_hybrid.py
+- test_review_2026_11_16_streaming_hybrid_r1.py
 - Library-comparison harness (benchmarks/compare)
 - nlsq.streaming.large_fit docs page (Auto, InMemory, Chunked, Hybrid, Exact strategies; Multistart; fit_with_strategy)
 - Desktop GUI Application (chapter index)
@@ -369,9 +367,9 @@
 - time
 - test_decomposition_memory.py
 - quick_sitecustomize/sitecustomize.py
-- run_notebooks.py
-- validate_range
-- TestSparseJacobianEdgeCases
+- TestChunkConvergenceAccounting
+- test_notebook_transformations.py
+- .test_empty_data
 - test_r27_open_items.py
 - test_review_2026_11_18_r2_f6_caching.py
 - core.py
@@ -379,7 +377,7 @@
 - TestCMAESConfig
 - Materials Science Applications (how-to)
 - test_review_2026_11_11_callbacks_cmaes_p0.py
-- validate_warmup_config
+- TestGuardMath
 - ndarray
 - test_r5_fixes.py
 - exponential_model
@@ -399,7 +397,7 @@
 - nlsq.cli.main
 - test_fit_legacy_branch_validation.py
 - test_review_2026_11_11_round5.py
-- TestCMAESConfigCheckpoint
+- .add_iteration
 - SparseJacobianComputer
 - TestConjugateGradientSolve
 - TestBenchmarkProblems
@@ -420,15 +418,15 @@
 - expect
 - test_large_strategy_routing.py
 - nlsq.functions docs page (pre-built fit functions)
-- test_review_2026_11_12_f9_cli.py
-- create_checkpoint_directory
+- Trust Region Reflective Algorithm
+- .record_event
 - _ReleasingFileHandler
 - TestValidateCurveFitEdgeCases
 - visualize_stability_performance.py
 - test_trf_select_step.py
 - test_trf_dataclasses.py
 - test_chunked_fit_fallback.py
-- analyze_source_transfers
+- contextlib
 - test_decomposition_performance.py
 - check_core_install.py
 - test_large_dataset_equivalence_flag.py
@@ -442,7 +440,7 @@
 - data
 - TestCondition1NormAccuracy
 - test_dependency_layout.py
-- StopOptimization
+- TestAlgorithmSelectorBasic
 - test_unified_cache_threadsafety.py
 - NLSQ API Reference index
 - configure_notebooks.py
@@ -459,7 +457,7 @@
 - residuals_plot
 - CLIError
 - ._estimate_n_params
-- test_jacobian_autoswitch.py
+- tempfile
 - TestMemoryConstraints
 - model
 - Workflow System Overview
@@ -470,13 +468,13 @@
 - TestLazyImportMechanism
 - test_trf_jit.py
 - MemoryConfig
-- test_commands.py
+- main
 - batch_fitting_many_datasets.py
 - run_notebooks.py
 - JAXConfig
-- TestNonFiniteInlineValues
+- ._estimate_conditioning
 - .get_memory_stats
-- TestNumericalStabilityGuardSafeNorm
+- ._get_memory_usage
 - test_unified_cache_additional.py
 - FallbackResult
 - test_memory_manager.py
@@ -489,7 +487,7 @@
 - data
 - visualization
 - visualization
-- BenchmarkResults
+- test_benchmark_core.py
 - NLSQ Qt GUI Development Guide
 - _place
 - Stale global inspect.signature mock after inference moved to core/problem.py
@@ -498,7 +496,7 @@
 - test_performance_regression.py
 - _History
 - test_minpack.py
-- 33 spec/runtime findings with failing-first regressions
+- Outstanding pooled allocations aliased each other (finding 19)
 - _assert_single
 - TestBackwardCompatibility
 - test_review_2026_11_04_core.py
@@ -522,9 +520,9 @@
 - textwrap
 - TestNumericalEquivalence
 - streaming/test_review_2026_11_18_r2_f4.py
-- compute_svd_with_fallback
-- _print_gpu_warning
-- ._setup_normalization
+- nlsq.result API page
+- TestCurveFitLargeMemory
+- AdaptiveHybridStreamingOptimizer
 - Concepts & Explanations (index)
 - TestDomainAgnosticDocumentation
 - test_r1_caching_fixes.py
@@ -545,13 +543,13 @@
 - benchmark_us2.py
 - Troubleshooting Guide
 - compute_svd_with_fallback
-- test_overlapping_multistart_threads_do_not_leak_filters
+- stability/test_integration.py
 - test_review_2026_11_12_f9_cli.py
 - Advanced User Guide
 - audit-spec-2026-11-04.md
 - configure_notebooks.py CLI
 - CMAESOptimizer
-- .test_no_unnecessary_numpy_conversions
+- .test_full_workflow_with_profiling
 - TestCalculateCost
 - test_trf_light_branches.py
 - test_hybrid_2d_x_routes.py
@@ -565,7 +563,7 @@
 - residuals_plot
 - validate_positive
 - TestAutoGlobalBoundsValidation
-- .test_least_squares_class
+- TestFunctionProperties
 - LargeDatasetFitter
 - test_covariance_characterization.py
 - data
@@ -574,7 +572,7 @@
 - .test_scalar_bounds_without_p0_or_introspectable_signature_raises
 - nlsq.workflow docs page
 - NLSQ API Reference (module toctree)
-- TestPluginProtocol
+- streaming/test_review_2026_11_11_round7_sec.py
 - 04_gallery/engineering/sensor_calibration.py
 - validate_less_than_or_equal
 - NotebookTransformer (abstract base)
@@ -582,7 +580,7 @@
 - _make_style
 - TestTestFileStructure
 - validate_lbfgs_config
-- audit-cache-review-2026-11-04.md
+- audit-synthesis-2026-11-04.md
 - validate_cg_config
 - histogram
 - fitting
@@ -595,7 +593,7 @@
 - NLSQ Performance Tuning Guide
 - test_r10_cmaes_direct_nan_policy.py
 - TestValidateCurveFitMultidimensional
-- test_workflow_presets.py
+- _raise_removed_preset_error
 - run_scripts.py
 - TestDiagnosticsPerformance
 - global_optimization/test_r4_config_validation.py
@@ -742,7 +740,7 @@
 - _is_positive_count
 - test_hybrid_streaming_is_invariant_to_small_y_scale
 - test_cmaes_integer_residuals_do_not_overflow
-- _exact_pcov00
+- _assert_cached_and_hits
 - 09 Advanced Gallery (Notebooks README, fit() + presets)
 - Gallery (Domain Examples) Category Template
 - _open_source
@@ -767,10 +765,10 @@
   docs/agents/audit-loop-2026-11-05.md → nlsq/gui_qt/session_state.py
 - `Independent numerical patch review — 2026-11-04` --references--> `LeastSquares`  [INFERRED]
   docs/agents/audit-numerical-review-2026-11-04.md → nlsq/core/least_squares.py
-- `nlsq.stability.fallback.RescaleProblemStrategy (API page)` --references--> `RescaleProblemStrategy`  [EXTRACTED]
-  docs/api/generated/nlsq.stability.fallback.RescaleProblemStrategy.rst → nlsq/stability/fallback.py
-- `NLSQ complexity audit — 2026-11-04` --references--> `AdaptiveHybridStreamingOptimizer`  [INFERRED]
-  docs/agents/audit-complexity-2026-11-04.md → nlsq/streaming/adaptive_hybrid.py
+- `NLSQ complexity audit — 2026-11-04` --references--> `TrustRegionJITFunctions`  [INFERRED]
+  docs/agents/audit-complexity-2026-11-04.md → nlsq/core/trf_jit.py
+- `NLSQ complexity audit — 2026-11-04` --references--> `FallbackResult`  [INFERRED]
+  docs/agents/audit-complexity-2026-11-04.md → nlsq/stability/fallback.py
 
 ## Import Cycles
 - 3-file cycle: `nlsq/core/__init__.py -> nlsq/core/trf.py -> nlsq/core/trf_jit.py -> nlsq/core/__init__.py`
@@ -838,7 +836,7 @@ Nodes (24): demo_adaptive_hybrid_streaming(), HybridStreamingConfig, _hybrid(), 
 Cohesion: 0.04
 Nodes (61): _real_to_float64(), deserialize_evosax_state(), serialize_evosax_state(), _batches(), _Estimating, _evosax_restore(), _evosax_state(), _exact_from_factory() (+53 more)
 
-### Community 6 - "trf.py"
+### Community 6 - "common_jax.py"
 Cohesion: 0.05
 Nodes (27): check_termination_jax(), CL_scaling_vector_jax(), CommonJIT, _evaluate_quadratic1(), _evaluate_quadratic2(), _evaluate_quadratic_diagonal1(), _evaluate_quadratic_diagonal2(), in_bounds_jax() (+19 more)
 
@@ -874,11 +872,11 @@ Nodes (61): _accelerator_backend_active(), AuditLogger, _current_virtual_memory_
 Cohesion: 0.02
 Nodes (12): ParameterSensitivityAnalyzer, test_underdetermined_jacobian_matches_fim_analysis(), TestKnownSensitivityPatterns, TestMultiExponentialSensitivity, TestParameterSensitivityAnalyzer, TestParameterSensitivityAnalyzerEdgeCases, TestRankDeficientRotationInvariance, test_fim_and_jacobian_paths_agree_with_null_direction() (+4 more)
 
-### Community 15 - "typing"
+### Community 15 - "ThemeConfig"
 Cohesion: 0.04
 Nodes (7): parameter_confidence_intervals(), n_points(), StatusPainter, ThemeConfig, PythonHighlighter, __getattr__(), IterationTableWidget
 
-### Community 16 - "curve_fit"
+### Community 16 - "test_f1_review_2026_11_18.py"
 Cohesion: 0.03
 Nodes (38): intersect_trust_region(), _device_platform(), _is_accelerator_device(), _decay_data(), _exp(), test_absolute_sigma_covariance_does_not_overflow_intermediate(), test_all_false_data_mask_is_rejected(), test_auto_chunked_applies_data_mask() (+30 more)
 
@@ -890,11 +888,11 @@ Nodes (7): TestAPIIntegrationCurveFit, TestLoopStrategyDispatch, TestNormalizedM
 Cohesion: 0.02
 Nodes (69): Independent fix review — 2026-11-04, closure_serial(), discard(), _in_x64(), guard(), guarded(), _is_float64_leaf(), model_output() (+61 more)
 
-### Community 19 - "exponential_decay"
+### Community 19 - "curve_fit_large"
 Cohesion: 0.05
 Nodes (45): curve_fit_large(), TestCurveFitLargeBasic, TestCurveFitLargeEdgeCases, _large(), run(), _full_jac(), _fws(), m() (+37 more)
 
-### Community 20 - "test_review_2026_11_18_r2_f6_stability.py"
+### Community 20 - "NumericalStabilityGuard"
 Cohesion: 0.03
 Nodes (17): NumericalStabilityGuard, test_regularize_hessian_warns_on_nonfinite(), TestStabilityCoverage, TestCondition1NormIntegration, TestJacobianRegularizationScaleInvariance, TestJacobianUnitIndependence, TestJITCompatibility, TestNumericalStabilityGuardGradientCheck (+9 more)
 
@@ -902,7 +900,7 @@ Nodes (17): NumericalStabilityGuard, test_regularize_hessian_warns_on_nonfinite(
 Cohesion: 0.05
 Nodes (11): estimate_memory_usage(), exponential_decay(), main(), exponential_decay(), main(), get_cached_devices(), GPUMemoryEstimator, MemoryEstimator (+3 more)
 
-### Community 22 - "profiler_visualization.py"
+### Community 22 - "ProfilerVisualization"
 Cohesion: 0.03
 Nodes (12): _finite_json(), _json_default(), ProfilerVisualization, ProfilingDashboard, TestEdgeCases, TestIntegration, TestProfilerVisualization, TestProfilingDashboard (+4 more)
 
@@ -914,7 +912,7 @@ Nodes (36): ModelError, ModelRegistry, get_audit_logger(), TestModelError, _chec
 Cohesion: 0.03
 Nodes (81): _bound_side(), _check_structure(), export_yaml_config(), import_cli_workflow(), load_yaml_config(), merge_configs(), _nfev(), _num() (+73 more)
 
-### Community 25 - "NumericalStabilityGuard"
+### Community 25 - ".check_and_fix_jacobian"
 Cohesion: 0.03
 Nodes (9): TestNumericalStabilityGuardEdgeCases, TestNumericalStabilityGuardJacobianCheck, TestNumericalStability, TestFallbacksAreAnnounced, TestSvdFailureIsNotIllConditioning, _boom(), TestTallSkinnyConditionNumber, TestWideAndSquareConditionNumber (+1 more)
 
@@ -986,7 +984,7 @@ Nodes (60): data_batch_generator(), base_sums(), loss_fn(), penalty(), _chunk_lo
 Cohesion: 0.03
 Nodes (14): test_absolute_sigma_bad_rejected_by_direct_hybrid(), TestAdaptiveRetry, TestFaultToleranceCheckpoints, model(), TestFaultToleranceIntegration, TestNaNInfValidation, TestLearningRateScheduleNotSilentlyIgnored, TestMultiFeatureXdataJacobian (+6 more)
 
-### Community 45 - "test_checkpoint.py"
+### Community 45 - "HPCCheckpointManager"
 Cohesion: 0.10
 Nodes (31): CheckpointFingerprintMismatch, CMAESCheckpointState, compute_fingerprint(), HPCCheckpointManager, _cmaes_checkpoint(), _make_evosax_state(), _sample_fingerprint(), _sample_state() (+23 more)
 
@@ -1022,7 +1020,7 @@ Nodes (91): NLSQ standards audit — 2026-11-04, prepare_bounds(), _apply_auto_b
 Cohesion: 0.02
 Nodes (15): main(), main(), TestAggressiveProfile, TestConservativeProfile, TestDefenseDisabledProfile, TestDefenseRelaxedProfile, TestDefenseStrictProfile, TestMemoryOptimizedProfile (+7 more)
 
-### Community 54 - "ThemeManager"
+### Community 54 - "test_review_2026_11_16_gui_r1.py"
 Cohesion: 0.03
 Nodes (75): _dedupe_notes(), Autosave session recovery (1-minute interval), 5-page workflow (Data, Model, Fitting Options, Results, Export), GUI Architecture, GUI Dependencies, nlsq[gui] optional extra (PySide6>=6.10.0, pyqtgraph>=0.14.0), GUI Features, GUI launch methods (nlsq-gui, python -m nlsq.gui_qt, run_desktop) (+67 more)
 
@@ -1046,7 +1044,7 @@ Nodes (27): _legacy_to_strategy(), _data(), model(), test_every_curve_fit_method
 Cohesion: 0.21
 Nodes (11): _assert_golden(), _assert_no_warnings(), _record(), test_exact_fully_degenerate_contract(), test_exact_golden(), test_exact_nonfinite_input_gives_inf_and_warns(), test_gls_golden(), test_hybrid_extreme_scales_stay_finite() (+3 more)
 
-### Community 60 - "TestChunkingStrategy"
+### Community 60 - ".predict_memory_requirement"
 Cohesion: 0.07
 Nodes (10): predict(), TestChunkingStrategy, TestMemoryPrediction, test_estimate_chunking_bounded_layout_is_planned(), test_estimate_chunking_chunk_fits_and_is_maximal(), test_estimate_chunking_does_not_chunk_problems_that_fit(), test_estimate_chunking_uses_largest_fitting_chunk(), test_estimate_chunking_wide_problem_chunks_by_real_estimate() (+2 more)
 
@@ -1086,7 +1084,7 @@ Nodes (16): _arctan1(), _arctan2(), _calculate_cost(), _cauchy1(), _cauchy2(), _
 Cohesion: 0.07
 Nodes (12): clear_memory_pool(), get_memory_manager(), get_memory_stats(), cached_jit(), decorator(), clear_cache(), get_cache_stats(), get_global_cache() (+4 more)
 
-### Community 71 - "test_review_2026_11_18_r2_f7.py"
+### Community 71 - "data_adapter.py"
 Cohesion: 0.04
 Nodes (44): _clean_table_lines(), compute_statistics(), detect_columns(), detect_delimiter(), is_2d_mode(), _is_number(), load_from_clipboard(), load_from_file() (+36 more)
 
@@ -1150,7 +1148,7 @@ Nodes (17): is_integral(), is_integral_count(), _unwrap_scalar(), _require_integ
 Cohesion: 0.04
 Nodes (26): confidence_band(), extract_confidence_intervals(), extract_fit_statistics(), extract_parameter_uncertainties(), _check_alpha(), CurveFitResult, central(), pairs_of() (+18 more)
 
-### Community 90 - "GlobalOptimizationConfig"
+### Community 90 - "MultiStartOrchestrator"
 Cohesion: 0.02
 Nodes (45): _DeferStartWarnings, _eval_rows(), _fit_single_start(), _fit_start_quietly(), _format_tuple_mode(), f(), _install_defer_filter(), _is_converged() (+37 more)
 
@@ -1162,7 +1160,7 @@ Nodes (18): nlsq.stability.fallback.UseRobustLossStrategy (API page), AdjustTole
 Cohesion: 0.04
 Nodes (10): ModelSelectionPage, CodeEditorWidget, test_varargs_custom_model_rejected(), test_keyword_only_model_sets_no_model_on_page(), TestModelSelectionErrors, test_recovered_builtin_and_polynomial_refresh_preview(), _page(), test_editing_code_keeps_selected_function() (+2 more)
 
-### Community 93 - "setup_logging"
+### Community 93 - "errors.py"
 Cohesion: 0.03
 Nodes (19): beside_workflow_file(), CLILogger, ColoredConsoleFormatter, Colors, FitError, get_logger(), JsonFormatter, setup_logging() (+11 more)
 
@@ -1174,11 +1172,11 @@ Nodes (9): TestPrepareInputsArrayTypes, TestPrepareInputsBounds, linear(), model
 Cohesion: 0.03
 Nodes (13): _format_kwargs(), _format_range(), _get_operation_id(), NLSQLogger, TestNLSQLogger, test_interleaved_operations_do_not_leave_a_dead_id(), test_nested_operation_restores_parent_id(), test_save_iterations_flag_is_not_a_directory() (+5 more)
 
-### Community 96 - "large_fit.py"
+### Community 96 - "Exact"
 Cohesion: 0.04
 Nodes (61): Auto, Exact, Hybrid, InMemory, Multistart, test_hybrid_config_verbose_is_honoured(), test_fit_forwards_chunk_factory_to_explicit_strategy(), _model() (+53 more)
 
-### Community 97 - "build_large_strategy"
+### Community 97 - "large_fit.py"
 Cohesion: 0.03
 Nodes (61): read_host(), read_host_options(), read_slice(), coerce_absolute_sigma(), check_model_contract(), f(), derive_chunk_size(), _all_finite() (+53 more)
 
@@ -1194,7 +1192,7 @@ Nodes (7): OptimizeResult, TestOptimizeResultBasic, TestOptimizeResultComplex, T
 Cohesion: 0.09
 Nodes (6): create_psutil_mock(), TestAdaptiveTTLBenchmark, high_frequency_queries(), TestMemoryManagerOverhead, TestPhase2CumulativeImprovements, TestPhase2LRUMemoryPool
 
-### Community 101 - "TestValidateCurveFitInputs"
+### Community 101 - ".validate_curve_fit_inputs"
 Cohesion: 0.03
 Nodes (6): test_validator_scalar_p0_still_ok(), test_w4_lm_still_requires_enough_points(), test_w4_underdetermined_trf_fit_is_not_an_error(), TestValidateCurveFitInputs, model(), TestValidateCurveFitParameters
 
@@ -1214,7 +1212,7 @@ Nodes (51): _clip_case(), _data(), _force_chunked(), sel(), _lin(), _lin1(), _li
 Cohesion: 0.05
 Nodes (43): _check_threshold(), detect_jacobian_sparsity(), detect_sparsity_at_p0(), _dense_jac(), _dev(), _linear(), _step_model(), test_budget_rejects_bool_and_str() (+35 more)
 
-### Community 106 - "check_problem_stability"
+### Community 106 - "guard.py"
 Cohesion: 0.02
 Nodes (25): apply_automatic_fixes(), check_problem_stability(), detect_collinearity(), detect_parameter_scale_mismatch(), estimate_condition_number(), _check_gradient_jit(), _check_jacobian_fast_jit(), _safe_divide_jit() (+17 more)
 
@@ -1262,7 +1260,7 @@ Nodes (36): FitPlotWidget, _histogram(), HistogramPlotWidget, _configure_pyqtgra
 Cohesion: 0.10
 Nodes (26): auto Workflow (memory-aware local optimization, default), auto_global Workflow (memory-aware global optimization, bounds required), hpc Workflow (global + checkpointing, bounds required), Multi-start worker thread pool sized by min(n_starts, visible devices), Scheduler (PBS/SLURM) GPU allocation not read by NLSQ, _select_worker_count (nlsq/global_optimization/multi_start.py), Bounds required for Robust/Quality presets, Quality preset (auto_global, n_starts=20, tol 1e-10) (+18 more)
 
-### Community 119 - "test_main_paths.py"
+### Community 119 - "fit.py"
 Cohesion: 0.09
 Nodes (11): test_handle_batch_cli_error(), _raise(), test_handle_batch_failure(), test_handle_config_file_exists(), test_handle_fit_error_paths(), _raise(), test_handle_fit_result_none(), test_handle_gui_import_error() (+3 more)
 
@@ -1342,7 +1340,7 @@ Nodes (16): analyze_fit_quality(), cap_samples(), comprehensive_fitting_analysis
 Cohesion: 0.04
 Nodes (6): TestLossFunctions, fun(), TestMaxNfev, TestScalingOptions, TestToleranceCombinations, TestVerboseAndMonitoring
 
-### Community 141 - "test_review_2026_11_26_b7_utils.py"
+### Community 141 - "OptimizationError"
 Cohesion: 0.03
 Nodes (18): example_1_max_iterations(), example_2_auto_recovery(), example_3_diagnostic_analysis(), example_4_comparison(), exponential(), fit_with_warnings(), analyze_failure(), check_convergence_quality() (+10 more)
 
@@ -1382,7 +1380,7 @@ Nodes (11): Authorized synthesis implementation, NLSQ complexity audit — 2026-
 Cohesion: 0.06
 Nodes (9): validate_enum_value(), validate_lbfgs_line_search(), validate_multistart_sampler(), validate_normalization_strategy(), TestConfigHardening, TestValidateEnumValue, TestValidateLbfgsLineSearch, TestValidateMultistartSampler (+1 more)
 
-### Community 151 - "TestChunkingAccuracy"
+### Community 151 - "TestEndToEndValidation"
 Cohesion: 0.07
 Nodes (4): TestEndToEndValidation, TestJAXTracingCompatibility, linear(), exponential()
 
@@ -1398,7 +1396,7 @@ Nodes (7): _acceptance_fixture(), jac(), _assert_outcome(), _outcome(), _run(), 
 Cohesion: 0.05
 Nodes (6): TestTRFBasic, model(), fun(), residual(), linear(), TestTRFSpecialCases
 
-### Community 155 - "test_gui_fixes_round8.py"
+### Community 155 - "AppState"
 Cohesion: 0.02
 Nodes (39): AppState, _env_dump_items(), _exception_hook(), _package_version(), _parse_args(), run_desktop(), main(), MainWindow (+31 more)
 
@@ -1410,7 +1408,7 @@ Nodes (12): IterationLogger, test_curve_fit_with_callback_chain(), test_curve_fi
 Cohesion: 0.07
 Nodes (27): ComplexOutputError, AutoDiffJacobian, _ArrayPredictors, _autodiff(), run(), _callables(), f(), jac() (+19 more)
 
-### Community 158 - "curve_fit_large"
+### Community 158 - "test_exact_lm_dispatch.py"
 Cohesion: 0.08
 Nodes (30): data(), exp_model(), _factory(), _full(), Lazy1D, spy(), test_bounded_dispatch_matches_module(), test_callable_xdata_with_ydata_raises() (+22 more)
 
@@ -1430,7 +1428,7 @@ Nodes (16): test_non_positive_repeats_are_rejected(), test_unknown_names_are_rej
 Cohesion: 0.07
 Nodes (31): _cached_stats(), _clean_cache(), _lookup(), inner(), _model(), _rule_model(), f(), test_budget_is_scoped_to_the_exact_cache() (+23 more)
 
-### Community 165 - "require_x64"
+### Community 165 - "exact_lm.py"
 Cohesion: 0.03
 Nodes (75): check_bounds(), _check_factory_inputs(), _check_inputs(), _damping(), evaluate(), _finite(), _free_device_bytes(), free_set() (+67 more)
 
@@ -1470,7 +1468,7 @@ Nodes (40): _Blocks, constant(), _fitter(), line(), _line2(), _min_start(), _pai
 Cohesion: 0.13
 Nodes (26): _assert_same(), _call(), _data(), model(), _spy_exact(), test_auto_dispatches_on_sample_count(), test_auto_is_not_resolved_when_sources_are_invalid(), test_auto_resolved_strategy_rejects_owned_keyword() (+18 more)
 
-### Community 175 - "Recorder"
+### Community 175 - "clear_wrapper_cache"
 Cohesion: 0.08
 Nodes (21): clear_wrapper_cache(), _cached_vs_uncached(), _fit_xs(), test_b1_namedtuple_params_keyed_by_type_and_fields(), fit(), test_b2_pytree_output_is_not_cached(), model(), test_c6_jax_config_is_part_of_the_key() (+13 more)
 
@@ -1482,7 +1480,7 @@ Nodes (10): check_checkpoint_dataset(), _arr(), _find_lbfgs_state(), read_checkp
 Cohesion: 0.05
 Nodes (9): demo_combined_optimization(), TestFunctionIdentityReuse, f(), maker(), make_jac(), TestCurveFitValidatorWiring, validate_security_constraints(), test_bounded_fit_with_recovery_emits_no_strategy_failed_warnings() (+1 more)
 
-### Community 178 - "PerformanceMetrics"
+### Community 178 - "profile_optimization"
 Cohesion: 0.15
 Nodes (3): PerformanceMetrics, profile_optimization(), TestPerformanceMetrics
 
@@ -1494,7 +1492,7 @@ Nodes (40): pcov_from_normal(), _rank_deficient_message(), test_pcov_from_normal
 Cohesion: 0.08
 Nodes (11): profile_transfers_runtime(), test_default_trace_dir_is_private_and_unpredictable(), test_profiling_failure_does_not_leak_default_dir(), fresh_nlsq_logging(), _no_root_handlers(), test_console_handler_writes_to_stderr(), test_enable_verbose_mode_lowers_handler_level(), test_histogram_ignores_nonfinite_residuals() (+3 more)
 
-### Community 182 - "regenerate_notebooks.py"
+### Community 182 - "re"
 Cohesion: 0.09
 Nodes (14): banner_script_to_notebook(), _clean_script_code(), create_notebook_cell(), extract_docstring(), extract_title_from_docstring(), _is_main_guard(), _is_script_only(), main() (+6 more)
 
@@ -1510,7 +1508,7 @@ Nodes (31): _Captured, _exp(), exp_data(), _nan_data(), _plain_kw(), test_auto_c
 Cohesion: 0.06
 Nodes (11): _check_count(), ClusterInfo, create_distributed_config(), get_multi_gpu_config(), MultiGPUConfig, test_distributed_config_zero_gpus_keeps_one_start(), TestClusterDetector, TestClusterInfoDataclass (+3 more)
 
-### Community 186 - "GPU Setup (tutorial)"
+### Community 186 - "Common Issues (troubleshooting)"
 Cohesion: 0.09
 Nodes (35): GPU Setup (tutorial), NVIDIA CUDA JAX install (cuda12-local / cuda13-local), CUDA_VISIBLE_DEVICES GPU selection, nlsq.device.get_device_info, NLSQ_FORCE_CPU / JAX_PLATFORM_NAME=cpu env vars, AMD ROCm JAX install, XLA_PYTHON_CLIENT_PREALLOCATE / MEM_FRACTION GPU memory env vars, GPU Usage (tutorial) (+27 more)
 
@@ -1582,7 +1580,7 @@ Nodes (22): _column_norms(), pcov_from_jacobian(), _working_precision(), _covari
 Cohesion: 0.08
 Nodes (22): _data(), _model(), _model_2d(), _points_first_ctx(), reached(), _Reached, _run(), test_finite_rows_points_first() (+14 more)
 
-### Community 210 - "test_phase2_memory_validation_optimizations.py"
+### Community 210 - "._validate_model_function"
 Cohesion: 0.08
 Nodes (4): TestIntegration, TestModelValidationCaching, model(), TestValidateModelFunctionAcceptsPartialAndCallableClass
 
@@ -1594,7 +1592,7 @@ Nodes (3): validate_group_variance_config(), TestValidateGroupVarianceConfig, te
 Cohesion: 0.06
 Nodes (7): TestAutoGlobalCMAESKwargsLeak, TestCMAESConfigPassthrough, TestCMAESDiagnosticsIntegration, TestCMAESLogging, TestCMAESOptimizerIntegration, model(), TestEvosaxUnavailabilityFallback
 
-### Community 215 - "AllowlistVisitor"
+### Community 215 - ".visit_ImportFrom"
 Cohesion: 0.16
 Nodes (4): _blocked_numeric_path(), _nlsq_import_ok(), _private_root(), _under()
 
@@ -1630,7 +1628,7 @@ Nodes (31): _safe_norm(), solve_lsq_trust_region_jax(), solve_lsq_trust_region()
 Cohesion: 0.08
 Nodes (5): enable_x64(), is_x64_enabled(), precision_context(), test_x64_controls_follow_live_jax_flag(), TestJAXConfig
 
-### Community 225 - "model_adapter.py"
+### Community 225 - "adapters/__init__.py"
 Cohesion: 0.03
 Nodes (32): strict_models_enabled(), get_recommended_chunk_size(), _execute_code_safely(), fitted_param_names(), get_latex_equation(), get_model(), get_model_info(), get_polynomial_latex() (+24 more)
 
@@ -1658,7 +1656,7 @@ Nodes (5): exponential_model(), generate_test_data(), linear_model(), TestEndToE
 Cohesion: 0.06
 Nodes (4): linear(), TestValidateInputsDecorator, residuals(), TestValidatorFunctionCache
 
-### Community 233 - "nlsq.profiling API page"
+### Community 233 - "curve_fit function (main user-facing API)"
 Cohesion: 0.12
 Nodes (21): nlsq.diagnostics docs page, nlsq.loss_functions API page, nlsq.core.loss_functions module (robust loss functions for outliers), curve_fit function (main user-facing API), nlsq.profiler API page, PerformanceProfiler, ProfileMetrics (per-run metrics), nlsq.profiler_visualization API page (+13 more)
 
@@ -1714,7 +1712,7 @@ Nodes (11): is_gpu_error(), _runtime_error_types(), test_compute_svd_falls_back_
 Cohesion: 0.15
 Nodes (19): First-order decay model, Power law creep model, Spectroscopy Applications (how-to), Bi-exponential decay model, Gaussian peak model, Lorentzian peak model, Multi-Gaussian peak model, Pseudo-Voigt profile model (+11 more)
 
-### Community 250 - "auto_select_algorithm"
+### Community 250 - ".analyze_problem"
 Cohesion: 0.07
 Nodes (4): linear(), TestEdgeCases, TestProblemAnalysis, linear3()
 
@@ -1730,7 +1728,7 @@ Nodes (5): jac_1d_transform(), jac_2d_transform(), jac_func(), jac_no_transform(
 Cohesion: 0.10
 Nodes (14): _chunk_counter(), cf(), est(), _data_2d(), _lin(), _lin2d(), test_chunked_2d_matches_full_batch_with_chunk_size_and_sigma(), test_chunked_2d_retry_path() (+6 more)
 
-### Community 254 - "PythonHighlighter"
+### Community 254 - "model"
 Cohesion: 0.09
 Nodes (20): _assert_refused_and_matches_uncached(), test_c3_jax_function_params_need_module_identity(), model(), test_c4_custom_prng_implementation_is_refused(), make(), test_c5_output_structure_comes_from_the_trace(), model(), model() (+12 more)
 
@@ -1738,7 +1736,7 @@ Nodes (20): _assert_refused_and_matches_uncached(), test_c3_jax_function_params_
 Cohesion: 0.06
 Nodes (6): BoundsInference, infer_bounds(), test_infer_bounds_rejects_non_finite_data(), TestBoundsInference, TestEdgeCases, TestInferBoundsFunction
 
-### Community 256 - "clear_wrapper_cache"
+### Community 256 - "_fit"
 Cohesion: 0.09
 Nodes (14): _cacheable(), _counted_fit(), _fit(), _make_closure_const(), test_cache_is_lru_bounded(), keys_after(), test_cached_wrappers_never_call_the_user_function(), test_effects_and_callbacks_are_not_cached() (+6 more)
 
@@ -1778,7 +1776,7 @@ Nodes (3): BoundsContext, TestBoundsContext, _bounds_context()
 Cohesion: 0.11
 Nodes (12): compare_approaches(), complex_model(), demo_advanced_configuration(), demo_basic_large_dataset_fitting(), demo_chunked_processing(), demo_context_managers(), demo_curve_fit_large(), demo_streaming_optimization() (+4 more)
 
-### Community 269 - "fit_large_dataset"
+### Community 269 - "estimate_memory_requirements"
 Cohesion: 0.11
 Nodes (3): demo_memory_estimation(), estimate_memory_requirements(), TestMemoryEstimation
 
@@ -1910,7 +1908,7 @@ Nodes (10): _as_float64(), estimate_initial_parameters(), _finite_points(), _sor
 Cohesion: 0.15
 Nodes (19): curve_fit_large, Strategy by dataset size guidance, fit_large_dataset, Out-of-memory remedies, Memory issues (MemoryError, growing memory), Core API Reference, nlsq.curve_fit, nlsq.CurveFit (+11 more)
 
-### Community 312 - "pathlib"
+### Community 312 - "nlsq/__init__.py"
 Cohesion: 0.01
 Nodes (90): _list_recommendations(), setup(), _write_removed_page_redirects(), gaussian2d(), rotate_coordinates2D(), cap_samples(), demo_sparse_jacobian_basics(), demo_sparse_jacobian_fitting() (+82 more)
 
@@ -1982,7 +1980,7 @@ Nodes (3): test_handle_config_value_error(), test_main_dispatch_to_config(), tes
 Cohesion: 0.10
 Nodes (5): TestCircularDependencyDetection, TestPackageImports, count_module_dependencies(), detect_circular_deps(), get_module_dependencies()
 
-### Community 335 - "test_sprint3_coverage.py"
+### Community 335 - "test_review_2026_11_18_f2_core.py"
 Cohesion: 0.09
 Nodes (18): test_agy_one_parameter_1d_analytic_jacobian(), test_agy_reused_optimizer_honours_new_jacobian_mode(), test_c02_nonfinite_jacobian_repair_does_not_report_gtol_success(), model(), test_p02_arctan_rho2_does_not_overflow(), test_p02_direct_route_rejects_invalid_jacobian_mode(), test_p02_finite_difference_jacobian_with_large_ydata_offset(), test_p02_huber_grad_at_zero_is_finite() (+10 more)
 
@@ -2010,7 +2008,7 @@ Nodes (22): Global Optimization section (multi-start with LHS, Sobol, Halton), A
 Cohesion: 0.05
 Nodes (14): AddParameterBoundsStrategy, _fit_succeeded(), _keep_best(), _propose(), TestAddParameterBoundsStrategy, _exp_model(), TestAddBoundsStrategy, TestFlagsGoToEveryAttemptVerbatim (+6 more)
 
-### Community 343 - "adaptive_hybrid.py"
+### Community 343 - "test_review_2026_11_16_streaming_hybrid_r1.py"
 Cohesion: 0.04
 Nodes (53): _clip_update_norm(), _create_lbfgs_optimizer(), _safe_norm(), _cfg(), _chunk_loss_setup(), _exp_c(), _exp_model(), _fitter() (+45 more)
 
@@ -2054,11 +2052,11 @@ Nodes (3): exponential_model(), get_process_memory_mb(), TestDecompositionMemory
 Cohesion: 0.16
 Nodes (13): _cap_size(), _capped_num(), _patch_jax(), geomspace_patched(), linspace_patched(), logspace_patched(), _patch_numpy(), geomspace_patched() (+5 more)
 
-### Community 354 - "run_notebooks.py"
+### Community 354 - "TestChunkConvergenceAccounting"
 Cohesion: 0.24
 Nodes (3): TestChunkConvergenceAccounting, TestFullOutputRejectedOnLargePath, e()
 
-### Community 355 - "validate_range"
+### Community 355 - "test_notebook_transformations.py"
 Cohesion: 0.09
 Nodes (9): empty_notebook_cells(), notebook_with_display(), notebook_with_display_import(), notebook_with_magic(), notebook_with_matplotlib(), simple_code_cells(), temp_notebook_file(), TestNotebookUtilsReviewRegressions (+1 more)
 
@@ -2218,7 +2216,7 @@ Nodes (46): fit_large_dataset(), _fit_with_callback(), _call_multistart(), _driv
 Cohesion: 0.06
 Nodes (37): nlsq.algorithm_selector module docs, AlgorithmSelector, auto_select_algorithm, Dogleg, Levenberg-Marquardt (LM), Selection criteria (size, bounds, conditioning, nonlinearity, sparsity), nlsq.bound_inference module docs, analyze_bounds_quality (+29 more)
 
-### Community 407 - "test_review_2026_11_12_f9_cli.py"
+### Community 407 - "Trust Region Reflective Algorithm"
 Cohesion: 0.14
 Nodes (14): compute_svd_adaptive (deprecated, now full SVD), compute_svd_with_fallback (full deterministic SVD), Technical Note: Removal of Randomized SVD (v0.3.5), randomized_svd (removed, Halko-Martinsson-Tropp), XPCS empirical evidence (D0 error 9.74% vs 30.18%), check_problem_stability, Numerical Stability Guide, SVD skip for large Jacobians (max_jacobian_elements_for_svd) (+6 more)
 
@@ -2234,7 +2232,7 @@ Nodes (3): _make_optimizer(), test_select_step_in_bounds_fast(), test_select_ste
 Cohesion: 0.25
 Nodes (5): _make_fitter(), test_first_chunk_without_p0_still_uses_fit(), test_multichunk_unusable_covariance_threads_latest_fit(), test_unusable_covariance_uses_latest_fit_not_p0(), test_usable_covariance_precision_weights_kick_in()
 
-### Community 415 - "analyze_source_transfers"
+### Community 415 - "contextlib"
 Cohesion: 0.12
 Nodes (4): analyze_source_transfers(), compare_transfer_reduction(), TestTransferProfiling, test_p09_static_transfer_count_ignores_comments_and_lookalikes()
 
@@ -2342,7 +2340,7 @@ Nodes (14): alpha, enabled, marker, show_zero_line, size, std_bands, type, x_lab
 Cohesion: 0.03
 Nodes (63): BatchResults, _build_batch_summary(), _calculate_optimal_workers(), _collect_batch_results(), _task(), _drain_futures(), _print_batch_summary(), run_batch() (+55 more)
 
-### Community 446 - "test_jacobian_autoswitch.py"
+### Community 446 - "tempfile"
 Cohesion: 0.09
 Nodes (7): get_jacobian_mode(), test_invalid_config_root_warns_and_uses_default(), test_valid_config_object_keeps_its_mode(), cleanup_env(), temp_config_dir(), TestConfigurationPrecedence, TestNumericalAccuracy
 
@@ -2366,7 +2364,7 @@ Nodes (15): TrustRegionJITFunctions, random_key(), scaling_diagonal(), simple_ja
 Cohesion: 0.04
 Nodes (21): get_memory_config(), memory_context(), MemoryConfig, _full_batch_fits(), TestConfigEdgeCases, TestMemoryConfig, TestMemoryConfigFunctions, TestMemoryContextManager (+13 more)
 
-### Community 457 - "test_commands.py"
+### Community 457 - "main"
 Cohesion: 0.04
 Nodes (49): get_info_dict(), _print_builtin_models(), _print_jax_info(), _print_memory_info(), run_info(), create_parser(), handle_batch(), handle_config() (+41 more)
 
@@ -2422,7 +2420,7 @@ Nodes (13): family, math_fontset, size, visualization, active_scheme, dpi, enabl
 Cohesion: 0.15
 Nodes (13): family, math_fontset, size, visualization, active_scheme, dpi, enabled, figure_size (+5 more)
 
-### Community 476 - "BenchmarkResults"
+### Community 476 - "test_benchmark_core.py"
 Cohesion: 0.07
 Nodes (15): BenchmarkMetrics, BenchmarkResults, double_exponential(), exponential_decay(), gaussian_peak(), generate_data(), get_memory_stats(), polynomial_5() (+7 more)
 
@@ -2446,7 +2444,7 @@ Nodes (5): load_baseline(), measure_cold_jit(), model(), measure_hot_path(), Tes
 Cohesion: 0.22
 Nodes (3): _History, test_nested_fit_keeps_outer_history_drop_count(), run()
 
-### Community 485 - "33 spec/runtime findings with failing-first regressions"
+### Community 485 - "Outstanding pooled allocations aliased each other (finding 19)"
 Cohesion: 0.29
 Nodes (7): Duplicate LRU benchmark bodies and normalized dtype pool keys, Full 5,410-case suite run and test-contract maintenance, Outstanding pooled allocations aliased each other (finding 19), nlsq.caching.memory_manager.clear_memory_pool (autofunction page), nlsq.caching.memory_manager.get_memory_manager (autofunction page), nlsq.caching.memory_manager.get_memory_stats (autofunction page), nlsq.caching.memory_manager.MemoryManager (autoclass page)
 
@@ -2518,15 +2516,15 @@ Nodes (6): _run(), test_darwin_block_keeps_user_env(), test_import_preserves_use
 Cohesion: 0.04
 Nodes (28): _ChunkFit, _kink(), _LazySource, _linear2(), _robust_data(), _sigma_dtype_cases(), _slope(), _ten_row_chunks() (+20 more)
 
-### Community 510 - "compute_svd_with_fallback"
+### Community 510 - "nlsq.result API page"
 Cohesion: 0.11
 Nodes (21): nlsq.stability.svd_fallback.compute_svd_with_fallback (API page), Algorithms and Optimization section (TRF, loss functions, sparse Jacobian, SVD fallback), Core API section, nlsq.least_squares docs page, nlsq.core.least_squares module (core least squares solver), nlsq.minpack docs page (main curve_fit API), CurveFit class, nlsq.result API page (+13 more)
 
-### Community 511 - "_print_gpu_warning"
+### Community 511 - "TestCurveFitLargeMemory"
 Cohesion: 0.04
 Nodes (5): TestCurveFitLargeAutoSizeDetection, linear(), TestCurveFitLargeMemory, TestCurveFitLargeOptionalParameters, TestCurveFitLargeSamplingRemoved
 
-### Community 512 - "._setup_normalization"
+### Community 512 - "AdaptiveHybridStreamingOptimizer"
 Cohesion: 0.02
 Nodes (29): AdaptiveHybridStreamingOptimizer, TestAccumulatePassMatchesSingleChunk, TestPhase0NormalizationSetup, TestIterationCountRegression, TestCGAutoSelection, TestColdStartScaffolding, TestConvergenceSpeed, TestLayer2AdaptiveStepSize (+21 more)
 
@@ -2594,7 +2592,7 @@ Nodes (14): Migrating from SciPy curve_fit, Troubleshooting Guide, API and usage
 Cohesion: 0.05
 Nodes (7): compute_svd_with_fallback(), initialize_gpu_safely(), TestSVDFallbackCoverage, TestSVDFallbackCoverage, test_svd_of_a_narrow_or_integer_matrix_is_computed_in_float64(), TestComplexSVD, TestSVDDeterminism
 
-### Community 533 - "test_overlapping_multistart_threads_do_not_leak_filters"
+### Community 533 - "stability/test_integration.py"
 Cohesion: 0.06
 Nodes (4): _capture_minpack_log(), TestStabilityAutoMode, TestStabilityCheckMode, TestStabilityCombinedFeatures
 
@@ -2618,7 +2616,7 @@ Nodes (10): configure_notebooks.py CLI, Notebook Configuration Utilities, Increm
 Cohesion: 0.22
 Nodes (9): Global Optimization reference, BIPOPRestarter, CMAESConfig, CMAESDiagnostics, estimate_cmaes_memory_gb / auto_configure_cmaes_memory, CMA-ES population batching and data streaming, CMAESOptimizer, MethodSelector (+1 more)
 
-### Community 539 - ".test_no_unnecessary_numpy_conversions"
+### Community 539 - ".test_full_workflow_with_profiling"
 Cohesion: 0.09
 Nodes (4): TestIntegration, TestPerformanceImprovement, TestTransferReduction, model()
 
@@ -2690,7 +2688,7 @@ Nodes (12): Workflow System section (memory-based strategy selection, unified fi
 Cohesion: 0.11
 Nodes (21): nlsq.utils.validators.InputValidator (API page), nlsq.utils.validators.validate_inputs (API page), NLSQ API Reference (module toctree), Command-Line Interface section (nlsq fit, batch, info, gui), Qt Desktop GUI section (PySide6, pyqtgraph), Utilities and Infrastructure section (config, device, validators, caching, logging, types, result), nlsq.cli docs page, nlsq.cli.commands (+13 more)
 
-### Community 564 - "TestPluginProtocol"
+### Community 564 - "streaming/test_review_2026_11_11_round7_sec.py"
 Cohesion: 0.23
 Nodes (8): _replace(), saved(), _state(), test_jtr_length_mismatch_rejected(), test_non_numeric_dtype_rejected(), test_one_d_jtj_rejected(), test_sparse_jtj_bomb_rejected(), test_sparse_small_chunks_rejected()
 
@@ -2710,7 +2708,7 @@ Nodes (11): Section 08 Workflow System (Notebooks README), hpc workflow with che
 Cohesion: 0.48
 Nodes (6): _make_style(), base(), __call__(), cb(), method(), rec()
 
-### Community 572 - "audit-cache-review-2026-11-04.md"
+### Community 572 - "audit-synthesis-2026-11-04.md"
 Cohesion: 0.24
 Nodes (7): CG solver zero-RHS and float32 underflow regression, Independent numerical patch review — 2026-11-04, RHS max-abs normalization before CG with strict stopping and dtype-positive floor, NLSQ support-module correctness audit — 2026-11-04, Sensitivity participation-ratio over/underflow and normalization fix, CurveFitResult fallback residual sign error, Verification evidence
 
@@ -3158,7 +3156,7 @@ Nodes (4): engine(), rec(), _wrap(), wrapper()
 Cohesion: 0.20
 Nodes (3): TestHostDeviceTransferReduction, model(), residual()
 
-### Community 774 - "_exact_pcov00"
+### Community 774 - "_assert_cached_and_hits"
 Cohesion: 0.25
 Nodes (4): _assert_cached_and_hits(), test_c6_unrelated_flag_toggle_restores_a_hit(), test_p1_jax_operation_objects_and_policies_are_cached(), test_p2_frozenset_params_are_cached()
 
@@ -3179,38 +3177,38 @@ Cohesion: 0.10
 Nodes (15): model(), _boltz(), _clean_cache_state(), _exp(), _global_model(), _helper_model(), mymod(), _own_globals_model() (+7 more)
 
 ## Ambiguous Edges - Review These
+- `Removed domain workflow presets mapped to core presets` → `fit() presets table (default/fast/precise/global/streaming)`  [AMBIGUOUS]
+  docs/howto/migration.rst · relation: conceptually_related_to
 - `fit() workflow selection (auto, auto_global, hpc)` → `fit() presets table (default/fast/precise/global/streaming)`  [AMBIGUOUS]
   docs/reference/configuration.rst · relation: conceptually_related_to
-- `fit() presets table (default/fast/precise/global/streaming)` → `Removed domain workflow presets mapped to core presets`  [AMBIGUOUS]
-  docs/howto/migration.rst · relation: conceptually_related_to
 - `sample_data_with_nan.txt fixture (NaN and Inf values)` → `NLSQ Test Suite (tests README)`  [AMBIGUOUS]
   tests/README.md · relation: conceptually_related_to
 - `Migration from removed presets (v0.6.3) to workflow + tolerances` → `fit() presets fast/robust/global (1/5/20 multi-starts)`  [AMBIGUOUS]
   examples/notebooks/09_gallery_advanced/README.md · relation: conceptually_related_to
 
 ## Knowledge Gaps
-- **386 isolated node(s):** `auto Workflow (memory-aware local optimization, default)`, `ftol / xtol / gtol convergence tolerances`, `Use jnp.where instead of Python if in models`, `Common JAX Pitfalls (traced shapes, in-place ops, Python control flow)`, `JAX Device Placement (CPU/GPU)` (+381 more)
+- **386 isolated node(s):** `_select_worker_count (nlsq/global_optimization/multi_start.py)`, `CMAESPreempted exception (SystemExit, exit code 75)`, `auto Workflow (memory-aware local optimization, default)`, `ftol / xtol / gtol convergence tolerances`, `Robust Loss Functions (soft_l1, huber, cauchy, arctan)` (+381 more)
   These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 11726 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **184 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `curve_fit()` connect `curve_fit` to `DiagnosticsConfig`, `trf.py`, `ExportPage`, `test_callbacks.py`, `IdentifiabilityReport`, `IdentifiabilityAnalyzer`, `TestAlgorithmSelector`, `curve_fit`, `model`, `warnings`, `exponential_decay`, `test_review_2026_11_18_r2_f6_stability.py`, `test_overlapping_multistart_threads_do_not_leak_filters`, `.test_no_unnecessary_numpy_conversions`, `jax_numpy`, `test_hybrid_2d_x_routes.py`, `LDMemoryConfig`, `ResultsPage`, `problem.py`, `test_exact_lm.py`, `OptimizationRecovery`, `test_covariance_characterization.py`, `test_review_2026_11_26_b4_hybrid.py`, `linear_model`, `TrustRegionReflective`, `core/test_f1_round2_2026_11_18.py`, `pytest`, `FallbackOrchestrator`, `minpack.py`, `04_gallery/engineering/sensor_calibration.py`, `test_hybrid_config.py`, `_record`, `test_result.py`, `TestBackwardCompatibility`, `test_r10_cmaes_direct_nan_policy.py`, `TestFallbackIntegration`, `TestDiagnosticsPerformance`, `TestSolverLsmrEndToEnd`, `test_review_2026_11_28_pr95.py`, `test_r25_misc.py`, `.test_streaming_batch_padding_consistency`, `test_pr29_regressions.py`, `.least_squares`, `get_defense_telemetry`, `test_adaptive_hybrid_review_fixes.py`, `CurveFitResult`, `functions.py`, `GlobalOptimizationConfig`, `hybrid_config.py`, `linear`, `build_large_strategy`, `test_custom_vjp_instances_do_not_share_a_bwd_rule`, `test_review_2026_11_16_diagnostics_r1.py`, `TestFuseScalarsWiring`, `test_core_c_review_2026_11_15.py`, `test_core_batch_a_review_2026_11_15.py`, `solve_with_cholesky_fallback`, `test_algorithm_efficiency.py`, `_create_fitness_function`, `numpy`, `common_scipy.py`, `test_adaptive_hybrid_round2_fixes.py`, `test_prepare_problem_characterization.py`, `test_review_2026_11_26_b7_utils.py`, `core/test_audit_standards_2026_11_04.py`, `trf_jit.py`, `TestDiagnosticsReportSummary`, `test_cmaes_refinement_failure.py`, `test_fallback.py`, `test_host_device_transfers.py`, `TestTRFBasic`, `TestChunkingAccuracy`, `IterationLogger`, `test_narrow_callback_outputs.py`, `test_readme_examples.py`, `test_review_2026_11_15_precision_r1.py`, `test_review_2026_11_26_b1_r2.py`, `test_review_2026_11_26_b3_exact.py`, `test_large_fit.py`, `Recorder`, `.curve_fit`, `test_review_2026_11_16_global_r1.py`, `TestComprehensiveCoverage`, `nlsq/global_optimization/__init__.py`, `TestAdditionalCoverage`, `model`, `test_problem.py`, `callbacks_demo.py`, `StopOptimization`, `TestBugFixRegressions`, `test_hybrid_prepare_problem.py`, `TestInitModule`, `test_f2_review_2026_11_18.py`, `GlobalOptimizationConfig`, `TestTargetCoverage`, `ProgressBar`, `test_sparse_activation.py`, `test_multistart_integration.py`, `CMAESConfig`, `result_enhancements_demo.py`, `TestConvergenceGuarantees`, `TestHostDeviceTransferReduction`, `test_review_2026_11_04c_chunked_fixes.py`, `infer_bounds`, `clear_wrapper_cache`, `TestValidatorsCoverage`, `_exact_pcov00`, `test_r4_validation.py`, `test_cmaes_review_2026_11_07.py`, `TestCurveFitApiRegressions`, `test_adaptive_hybrid_integration.py`, `test_ineffective_option_warnings.py`, `exponential_model`, `precision/test_f1_round2_2026_11_18.py`, `test_n2_dynamic_reads`, `model`, `MemoryBudget`, `CurveFit`, `estimate_initial_parameters`, `pathlib`, `test_wrapper_cache.py`, `test_review_2026_11_26_b1_fit.py`, `test_review_2026_11_11_hybrid_round7.py`, `TestRefactoringValidation`, `test_sprint3_coverage.py`, `test_curvefit_golden_master.py`, `AddParameterBoundsStrategy`, `test_decomposition_memory.py`, `test_r27_open_items.py`, `test_review_2026_11_11_callbacks_cmaes_p0.py`, `test_r5_fixes.py`, `exponential_model`, `test_multistart_r7_fixes.py`, `test_review_2026_11_26_b7_codex.py`, `TestGoldenMasterEdgeCases`, `test_review_2026_11_11_round5.py`, `SparseJacobianComputer`, `auto_select_algorithm`, `test_decomposition_performance.py`, `StopOptimization`, `model`, `MemoryConfig`, `BenchmarkResults`, `test_performance_regression.py`, `TestBackwardCompatibility`, `test_review_2026_11_04_core.py`, `TestNumericalEquivalence`, `streaming/test_review_2026_11_18_r2_f4.py`?**
-  _High betweenness centrality (0.109) - this node is a cross-community bridge._
+- **Why does `curve_fit()` connect `curve_fit` to `DiagnosticsConfig`, `common_jax.py`, `ExportPage`, `test_callbacks.py`, `IdentifiabilityReport`, `IdentifiabilityAnalyzer`, `TestAlgorithmSelector`, `test_f1_review_2026_11_18.py`, `model`, `warnings`, `curve_fit_large`, `NumericalStabilityGuard`, `stability/test_integration.py`, `.test_full_workflow_with_profiling`, `jax_numpy`, `test_hybrid_2d_x_routes.py`, `LDMemoryConfig`, `ResultsPage`, `problem.py`, `test_exact_lm.py`, `OptimizationRecovery`, `test_covariance_characterization.py`, `test_review_2026_11_26_b4_hybrid.py`, `linear_model`, `TrustRegionReflective`, `core/test_f1_round2_2026_11_18.py`, `pytest`, `FallbackOrchestrator`, `minpack.py`, `04_gallery/engineering/sensor_calibration.py`, `test_hybrid_config.py`, `_record`, `test_result.py`, `TestBackwardCompatibility`, `test_r10_cmaes_direct_nan_policy.py`, `TestFallbackIntegration`, `TestDiagnosticsPerformance`, `TestSolverLsmrEndToEnd`, `test_review_2026_11_28_pr95.py`, `test_r25_misc.py`, `.test_streaming_batch_padding_consistency`, `test_pr29_regressions.py`, `.least_squares`, `get_defense_telemetry`, `test_adaptive_hybrid_review_fixes.py`, `CurveFitResult`, `functions.py`, `MultiStartOrchestrator`, `hybrid_config.py`, `linear`, `large_fit.py`, `test_custom_vjp_instances_do_not_share_a_bwd_rule`, `test_review_2026_11_16_diagnostics_r1.py`, `TestFuseScalarsWiring`, `test_core_c_review_2026_11_15.py`, `test_core_batch_a_review_2026_11_15.py`, `solve_with_cholesky_fallback`, `test_algorithm_efficiency.py`, `_create_fitness_function`, `numpy`, `common_scipy.py`, `test_adaptive_hybrid_round2_fixes.py`, `test_prepare_problem_characterization.py`, `OptimizationError`, `core/test_audit_standards_2026_11_04.py`, `trf_jit.py`, `TestDiagnosticsReportSummary`, `test_cmaes_refinement_failure.py`, `test_fallback.py`, `test_host_device_transfers.py`, `TestTRFBasic`, `TestEndToEndValidation`, `IterationLogger`, `test_narrow_callback_outputs.py`, `test_readme_examples.py`, `test_review_2026_11_15_precision_r1.py`, `test_review_2026_11_26_b1_r2.py`, `test_review_2026_11_26_b3_exact.py`, `test_large_fit.py`, `clear_wrapper_cache`, `.curve_fit`, `test_review_2026_11_16_global_r1.py`, `TestComprehensiveCoverage`, `nlsq/global_optimization/__init__.py`, `TestAdditionalCoverage`, `model`, `test_problem.py`, `callbacks_demo.py`, `StopOptimization`, `TestBugFixRegressions`, `test_hybrid_prepare_problem.py`, `TestInitModule`, `test_f2_review_2026_11_18.py`, `GlobalOptimizationConfig`, `TestTargetCoverage`, `ProgressBar`, `test_sparse_activation.py`, `test_multistart_integration.py`, `CMAESConfig`, `result_enhancements_demo.py`, `TestConvergenceGuarantees`, `TestHostDeviceTransferReduction`, `test_review_2026_11_04c_chunked_fixes.py`, `infer_bounds`, `_fit`, `TestValidatorsCoverage`, `_assert_cached_and_hits`, `test_r4_validation.py`, `test_cmaes_review_2026_11_07.py`, `TestCurveFitApiRegressions`, `test_adaptive_hybrid_integration.py`, `test_ineffective_option_warnings.py`, `exponential_model`, `precision/test_f1_round2_2026_11_18.py`, `test_n2_dynamic_reads`, `model`, `MemoryBudget`, `CurveFit`, `estimate_initial_parameters`, `nlsq/__init__.py`, `test_wrapper_cache.py`, `test_review_2026_11_26_b1_fit.py`, `test_review_2026_11_11_hybrid_round7.py`, `test_trf_refactoring_validation.py`, `test_review_2026_11_18_f2_core.py`, `test_curvefit_golden_master.py`, `AddParameterBoundsStrategy`, `test_decomposition_memory.py`, `test_r27_open_items.py`, `test_review_2026_11_11_callbacks_cmaes_p0.py`, `test_r5_fixes.py`, `exponential_model`, `test_multistart_r7_fixes.py`, `test_review_2026_11_26_b7_codex.py`, `TestGoldenMasterEdgeCases`, `test_review_2026_11_11_round5.py`, `SparseJacobianComputer`, `auto_select_algorithm`, `test_decomposition_performance.py`, `TestAlgorithmSelectorBasic`, `model`, `MemoryConfig`, `test_benchmark_core.py`, `test_performance_regression.py`, `TestBackwardCompatibility`, `test_review_2026_11_04_core.py`, `TestNumericalEquivalence`, `streaming/test_review_2026_11_18_r2_f4.py`?**
+  _High betweenness centrality (0.090) - this node is a cross-community bridge._
 - **Are the 21 inferred relationships involving `curve_fit()` (e.g. with `read_host()` and `.curve_fit()`) actually correct?**
   _`curve_fit()` has 21 INFERRED edges - model-reasoned connections that need verification._
-- **What connects `auto Workflow (memory-aware local optimization, default)`, `ftol / xtol / gtol convergence tolerances`, `Use jnp.where instead of Python if in models` to the rest of the system?**
+- **What connects `_select_worker_count (nlsq/global_optimization/multi_start.py)`, `CMAESPreempted exception (SystemExit, exit code 75)`, `auto Workflow (memory-aware local optimization, default)` to the rest of the system?**
   _386 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `.register` be split into smaller, more focused modules?**
   _Cohesion score 0.015026132404181184 - nodes in this community are weakly interconnected._
-- **Why does `HybridStreamingConfig` connect `HybridStreamingConfig` to `._setup_normalization`, `test_x64_mandatory.py`, `model`, `warnings`, `MemoryBudgetSelector`, `jax_numpy`, `test_hybrid_2d_x_routes.py`, `test_warmup_defense_layers.py`, `test_residual_group_label_validation.py`, `LDMemoryConfig`, `WarmupPhase`, `test_covariance_characterization.py`, `.fit`, `test_review_2026_11_26_b4_hybrid.py`, `core/test_f1_round2_2026_11_18.py`, `pytest`, `minpack.py`, `test_hybrid_config.py`, `TestPluginProtocol`, `PhaseOrchestrator`, `test_large_fit_legacy_shim.py`, `run_fit`, `ParameterNormalizer`, `test_phases.py`, `test_review_2026_11_28_pr95.py`, `test_pr29_regressions.py`, `get_defense_telemetry`, `._create_warmup_loss_fn`, `hybrid_config.py`, `test_adaptive_hybrid_review_fixes.py`, `.__post_init__`, `large_fit.py`, `build_large_strategy`, `test_review_2026_11_18_r2_f3_hybrid.py`, `TestWarmupPhase`, `test_algorithm_efficiency.py`, `numpy`, `ClusterDetector`, `workflow.py`, `test_adaptive_hybrid_round2_fixes.py`, `core/test_audit_standards_2026_11_04.py`, `test_normal_equations_characterization.py`, `test_cg_solver.py`, `streaming/test_validators.py`, `GaussNewtonPhase`, `test_narrow_callback_outputs.py`, `test_readme_examples.py`, `test_review_2026_11_15_precision_r1.py`, `test_review_2026_11_26_b1_r2.py`, `curve_fit`, `CheckpointManager`, `phases/checkpoint.py`, `ConfigValidationError`, `model`, `TestBugFixRegressions`, `test_review_2026_11_18_f3_hybrid.py`, `Any`, `test_adaptive_hybrid_active_set_perf.py`, `h5py`, `test_adaptive_hybrid_integration.py`, `test_ineffective_option_warnings.py`, `test_group_variance_bounds.py`, `MemoryBudget`, `CurveFit`, `test_review_2026_11_04d_phases.py`, `TestCurveFitEnhancements`, `pathlib`, `test_review_2026_11_26_b1_fit.py`, `test_review_2026_11_11_hybrid_round7.py`, `adaptive_hybrid.py`, `ndarray`, `expect_hybrid_ctor`, `test_chunked_final_loss.py`, `test_review_2026_11_11_round5.py`, `test_large_strategy_routing.py`, `test_minpack.py`, `test_phases_extended.py`?**
-  _High betweenness centrality (0.055) - this node is a cross-community bridge._
+- **Why does `HybridStreamingConfig` connect `HybridStreamingConfig` to `AdaptiveHybridStreamingOptimizer`, `test_x64_mandatory.py`, `model`, `warnings`, `MemoryBudgetSelector`, `jax_numpy`, `test_hybrid_2d_x_routes.py`, `._clip_update_norm`, `test_residual_group_label_validation.py`, `LDMemoryConfig`, `WarmupPhase`, `test_covariance_characterization.py`, `.fit`, `test_review_2026_11_26_b4_hybrid.py`, `core/test_f1_round2_2026_11_18.py`, `pytest`, `minpack.py`, `test_hybrid_config.py`, `streaming/test_review_2026_11_11_round7_sec.py`, `PhaseOrchestrator`, `test_large_fit_legacy_shim.py`, `run_fit`, `ParameterNormalizer`, `test_phases.py`, `test_review_2026_11_28_pr95.py`, `test_pr29_regressions.py`, `get_defense_telemetry`, `._create_warmup_loss_fn`, `hybrid_config.py`, `test_adaptive_hybrid_review_fixes.py`, `.__post_init__`, `Exact`, `large_fit.py`, `test_review_2026_11_18_r2_f3_hybrid.py`, `TestWarmupPhase`, `test_algorithm_efficiency.py`, `numpy`, `ClusterDetector`, `workflow.py`, `test_adaptive_hybrid_round2_fixes.py`, `core/test_audit_standards_2026_11_04.py`, `test_normal_equations_characterization.py`, `test_cg_solver.py`, `streaming/test_validators.py`, `GaussNewtonPhase`, `test_narrow_callback_outputs.py`, `test_readme_examples.py`, `test_review_2026_11_15_precision_r1.py`, `test_review_2026_11_26_b1_r2.py`, `curve_fit`, `CheckpointManager`, `phases/checkpoint.py`, `ConfigValidationError`, `model`, `TestBugFixRegressions`, `test_review_2026_11_18_f3_hybrid.py`, `Any`, `test_adaptive_hybrid_active_set_perf.py`, `h5py`, `test_adaptive_hybrid_integration.py`, `test_ineffective_option_warnings.py`, `test_group_variance_bounds.py`, `MemoryBudget`, `CurveFit`, `test_review_2026_11_04d_phases.py`, `TestCurveFitEnhancements`, `nlsq/__init__.py`, `test_review_2026_11_26_b1_fit.py`, `test_review_2026_11_11_hybrid_round7.py`, `test_review_2026_11_16_streaming_hybrid_r1.py`, `ndarray`, `expect_hybrid_ctor`, `test_chunked_final_loss.py`, `test_review_2026_11_11_round5.py`, `test_large_strategy_routing.py`, `test_minpack.py`, `test_phases_extended.py`?**
+  _High betweenness centrality (0.067) - this node is a cross-community bridge._
 
 ### Low-confidence Hints
 _AMBIGUOUS edges — the extractor was unsure. Verify before acting on these._
 
-- **What is the exact relationship between `fit() workflow selection (auto, auto_global, hpc)` and `fit() presets table (default/fast/precise/global/streaming)`?**
+- **What is the exact relationship between `Removed domain workflow presets mapped to core presets` and `fit() presets table (default/fast/precise/global/streaming)`?**
   _Edge tagged AMBIGUOUS (relation: conceptually_related_to) - confidence is low._
-- **What is the exact relationship between `fit() presets table (default/fast/precise/global/streaming)` and `Removed domain workflow presets mapped to core presets`?**
+- **What is the exact relationship between `fit() workflow selection (auto, auto_global, hpc)` and `fit() presets table (default/fast/precise/global/streaming)`?**
   _Edge tagged AMBIGUOUS (relation: conceptually_related_to) - confidence is low._
