@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.8.2] - 2026-12-02
+## [0.8.2] - 2026-12-03
 
 ### Changed
 - **Example outputs**: the example scripts and notebooks write their figures, logs and generated data to
